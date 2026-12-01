@@ -156,3 +156,45 @@ describe("RolePulse job sync normalization & curated seed", () => {
     }
   });
 });
+
+describe("RolePulse SEO metadata & social preview cards", () => {
+  it("resolves 200 SEO metadata with Open Graph and crawler HTML for home route", async () => {
+    const seo = await resolveRouteSeo("/");
+    expect(seo.status).toBe(200);
+    expect(seo.title).toContain("RolePulse");
+    expect(seo.title.length).toBeGreaterThanOrEqual(20);
+    expect(seo.title.length).toBeLessThanOrEqual(65);
+    expect(seo.description.length).toBeGreaterThanOrEqual(50);
+    expect(seo.description.length).toBeLessThanOrEqual(165);
+    expect(seo.crawlerBodyHtml).toContain("<h1>");
+
+    const template = `<html><head><!--SEO_HEAD_START--><title>Old</title><!--SEO_HEAD_END--></head><body><div id="root"></div></body></html>`;
+    const fakeReq = { headers: { host: "127.0.0.1:3000" } } as unknown as Request;
+    const rendered = injectSeoIntoHtml(template, seo, fakeReq);
+    expect(rendered).toContain(`property="og:image" content="${DEFAULT_OG_IMAGE_URL}"`);
+    expect(rendered).toContain(`name="twitter:card" content="summary_large_image"`);
+    expect(rendered).not.toContain("127.0.0.1");
+  });
+
+  it("returns HTTP 404 and noindex for unknown routes and missing opportunities", async () => {
+    const unknownSeo = await resolveRouteSeo("/does-not-exist-xyz");
+    expect(unknownSeo.status).toBe(404);
+    expect(unknownSeo.noindex).toBe(true);
+
+    const missingOpp = await resolveRouteSeo("/opportunities/999999999");
+    expect(missingOpp.status).toBe(404);
+    expect(missingOpp.noindex).toBe(true);
+  });
+});
+
+describe("RolePulse scheduled daily sync authentication", () => {
+  it("fails closed when Heartbeat app_session_id cookie is missing", async () => {
+    const reqWithoutCookie = { headers: {} } as unknown as Request;
+    await expect(verifyHeartbeatRequest(reqWithoutCookie)).rejects.toThrow(
+      /Missing app_session_id cookie/i
+    );
+  });
+});
+import { DEFAULT_OG_IMAGE_URL, injectSeoIntoHtml, resolveRouteSeo } from "./services/seo";
+import { verifyHeartbeatRequest } from "./services/scheduledSync";
+import type { Request } from "express";

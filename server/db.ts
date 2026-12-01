@@ -6,16 +6,19 @@ import {
   candidateProfiles,
   jobAlerts,
   opportunities,
+  scheduledSyncConfigs,
   syncLogs,
   users,
   type Application,
   type CandidateProfile,
   type InsertJobAlert,
   type InsertOpportunity,
+  type InsertScheduledSyncConfig,
   type InsertSyncLog,
   type InsertUser,
   type JobAlert,
   type Opportunity,
+  type ScheduledSyncConfig,
   type SyncLog,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
@@ -615,4 +618,75 @@ export async function deleteUserAlert(
     .delete(jobAlerts)
     .where(and(eq(jobAlerts.id, alertId), eq(jobAlerts.userId, userId)));
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Scheduled Sync Configs (Heartbeat)
+// ---------------------------------------------------------------------------
+
+export async function getScheduledSyncByTaskUid(
+  taskUid: string
+): Promise<ScheduledSyncConfig | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const rows = await db
+    .select()
+    .from(scheduledSyncConfigs)
+    .where(eq(scheduledSyncConfigs.taskUid, taskUid))
+    .limit(1);
+  return rows[0];
+}
+
+export async function listScheduledSyncConfigs(): Promise<ScheduledSyncConfig[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select()
+    .from(scheduledSyncConfigs)
+    .orderBy(desc(scheduledSyncConfigs.createdAt));
+}
+
+export async function upsertScheduledSyncConfig(
+  data: Pick<
+    InsertScheduledSyncConfig,
+    "taskUid" | "name" | "cronExpression" | "isEnabled"
+  >
+): Promise<ScheduledSyncConfig | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  await db
+    .insert(scheduledSyncConfigs)
+    .values({
+      taskUid: data.taskUid,
+      name: data.name,
+      cronExpression: data.cronExpression,
+      isEnabled: data.isEnabled ?? true,
+    })
+    .onDuplicateKeyUpdate({
+      set: {
+        name: data.name,
+        cronExpression: data.cronExpression,
+        isEnabled: data.isEnabled ?? true,
+        updatedAt: new Date(),
+      },
+    });
+  return getScheduledSyncByTaskUid(data.taskUid);
+}
+
+export async function recordScheduledSyncRun(
+  taskUid: string,
+  status: string,
+  summary: string
+): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await db
+    .update(scheduledSyncConfigs)
+    .set({
+      lastRunAt: new Date(),
+      lastStatus: status,
+      lastSummary: summary.slice(0, 1000),
+      updatedAt: new Date(),
+    })
+    .where(eq(scheduledSyncConfigs.taskUid, taskUid));
 }

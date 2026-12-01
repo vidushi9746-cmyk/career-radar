@@ -21,6 +21,7 @@ import {
   getRecentSyncLogs,
   getUserApplicationsRaw,
   listAllOpportunities,
+  listScheduledSyncConfigs,
   listUserAlerts,
   listUserApplications,
   updateUserAlert,
@@ -352,9 +353,10 @@ export const appRouter = router({
 
     syncStatus: publicProcedure.query(async () => {
       await ensureCuratedSeedLoaded();
-      const [logs, all] = await Promise.all([
+      const [logs, all, schedules] = await Promise.all([
         getRecentSyncLogs(10),
         listAllOpportunities(),
+        listScheduledSyncConfigs(),
       ]);
       const bySource: Record<string, number> = {};
       for (const item of all) {
@@ -364,6 +366,7 @@ export const appRouter = router({
         totalCount: all.length,
         bySource,
         logs,
+        dailySchedule: schedules[0] ?? null,
       };
     }),
   }),

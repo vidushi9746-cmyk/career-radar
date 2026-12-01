@@ -2,8 +2,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
 import { Loader2 } from "lucide-react";
-import { lazy, Suspense } from "react";
-import { Route, Switch } from "wouter";
+import { lazy, Suspense, useEffect } from "react";
+import { Route, Switch, useLocation } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
@@ -26,6 +26,21 @@ function RouteFallback() {
 }
 
 function Router() {
+  const [location] = useLocation();
+
+  useEffect(() => {
+    const titles: Record<string, string> = {
+      "/": "RolePulse — Live Internship & Job Radar",
+      "/alerts": "Custom Job Alerts & Watchlist — RolePulse",
+      "/tracker": "Application Tracker Board — RolePulse",
+      "/analytics": "Career Analytics & Skill Demand — RolePulse",
+      "/profile": "Candidate Skill Profile — RolePulse",
+    };
+    if (titles[location]) {
+      document.title = titles[location];
+    }
+  }, [location]);
+
   return (
     <Suspense fallback={<RouteFallback />}>
       <Switch>

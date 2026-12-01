@@ -56,6 +56,7 @@ export default function OpportunityDetail() {
     if (query.data) {
       setNotes(query.data.application?.notes ?? "");
       setNextStep(query.data.application?.nextStep ?? "");
+      document.title = `${query.data.title} at ${query.data.company} — RolePulse`;
     }
   }, [query.data]);
 

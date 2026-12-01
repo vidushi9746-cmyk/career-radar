@@ -524,6 +524,21 @@ export default function Profile() {
               </div>
 
               <div className="space-y-2">
+                {syncStatusQuery.data?.dailySchedule && (
+                  <div className="rounded-lg border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/40 px-3 py-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-emerald-900 dark:text-emerald-200">
+                        Automated Daily Sync
+                      </span>
+                      <span className="rounded bg-emerald-600 text-white px-1.5 py-0.5 text-[10px] font-mono-tabular uppercase">
+                        {syncStatusQuery.data.dailySchedule.isEnabled ? "Active" : "Paused"}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] font-mono-tabular text-emerald-800/90 dark:text-emerald-300/90">
+                      Schedule: Daily 08:00 UTC
+                    </p>
+                  </div>
+                )}
                 {(syncStatusQuery.data?.logs ?? []).slice(0, 5).map(log => (
                   <div
                     key={log.id}

@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import viteConfig from "../../vite.config";
+import { injectSeoIntoHtml, resolveRouteSeo } from "../services/seo";
 
 export async function setupVite(app: Express, server: Server) {
   const serverOptions = {
@@ -39,8 +40,13 @@ export async function setupVite(app: Express, server: Server) {
         `src="/src/main.tsx"`,
         `src="/src/main.tsx?v=${nanoid()}"`
       );
-      const page = await vite.transformIndexHtml(url, template);
-      res.status(200).set({ "Content-Type": "text/html" }).end(page);
+      const seo = await resolveRouteSeo(req.originalUrl);
+      const enriched = injectSeoIntoHtml(template, seo, req);
+      const page = await vite.transformIndexHtml(url, enriched);
+      res
+        .status(seo.status)
+        .set({ "Content-Type": "text/html; charset=utf-8" })
+        .end(page);
     } catch (e) {
       vite.ssrFixStacktrace(e as Error);
       next(e);
@@ -59,15 +65,24 @@ export function serveStatic(app: Express) {
     );
   }
 
-  app.use(express.static(distPath));
+  app.use(express.static(distPath, { index: false }));
 
-  // the app's not-found page keeps a real 404 status for crawlers
-  app.get("/404", (_req, res) => {
-    res.status(404).sendFile(path.resolve(distPath, "index.html"));
-  });
+  const indexHtmlPath = path.resolve(distPath, "index.html");
+  let cachedTemplate: string | null = null;
 
-  // fall through to index.html if the file doesn't exist
-  app.use("*", (_req, res) => {
-    res.sendFile(path.resolve(distPath, "index.html"));
+  app.use("*", async (req, res, next) => {
+    try {
+      if (!cachedTemplate) {
+        cachedTemplate = await fs.promises.readFile(indexHtmlPath, "utf-8");
+      }
+      const seo = await resolveRouteSeo(req.originalUrl);
+      const enriched = injectSeoIntoHtml(cachedTemplate, seo, req);
+      res
+        .status(seo.status)
+        .set({ "Content-Type": "text/html; charset=utf-8" })
+        .send(enriched);
+    } catch (e) {
+      next(e);
+    }
   });
 }

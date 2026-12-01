@@ -196,3 +196,22 @@ export const syncLogs = mysqlTable("syncLogs", {
 
 export type SyncLog = typeof syncLogs.$inferSelect;
 export type InsertSyncLog = typeof syncLogs.$inferInsert;
+
+/**
+ * Persisted Heartbeat scheduled sync registration keyed by platform taskUid.
+ */
+export const scheduledSyncConfigs = mysqlTable("scheduledSyncConfigs", {
+  id: int("id").autoincrement().primaryKey(),
+  taskUid: varchar("taskUid", { length: 128 }).notNull().unique(),
+  name: varchar("name", { length: 120 }).notNull(),
+  cronExpression: varchar("cronExpression", { length: 64 }).notNull(),
+  isEnabled: boolean("isEnabled").default(true).notNull(),
+  lastRunAt: timestamp("lastRunAt"),
+  lastStatus: varchar("lastStatus", { length: 32 }),
+  lastSummary: text("lastSummary"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type ScheduledSyncConfig = typeof scheduledSyncConfigs.$inferSelect;
+export type InsertScheduledSyncConfig = typeof scheduledSyncConfigs.$inferInsert;
