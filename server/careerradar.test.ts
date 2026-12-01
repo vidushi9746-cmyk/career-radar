@@ -194,9 +194,19 @@ describe("CareerRadar scheduled daily sync authentication", () => {
       /Missing app_session_id cookie/i
     );
   });
+
+  it("accepts only an exact Bearer token for Vercel Cron", () => {
+    expect(isVercelCronAuthorized("Bearer test-secret", "test-secret")).toBe(true);
+    expect(isVercelCronAuthorized("Bearer wrong-secret", "test-secret")).toBe(false);
+    expect(isVercelCronAuthorized(undefined, "test-secret")).toBe(false);
+    expect(isVercelCronAuthorized("Bearer test-secret", undefined)).toBe(false);
+  });
 });
 import { DEFAULT_OG_IMAGE_URL, injectSeoIntoHtml, resolveRouteSeo } from "./services/seo";
-import { verifyHeartbeatRequest } from "./services/scheduledSync";
+import {
+  isVercelCronAuthorized,
+  verifyHeartbeatRequest,
+} from "./services/scheduledSync";
 import {
   GREENHOUSE_BOARDS,
   LEVER_BOARDS,

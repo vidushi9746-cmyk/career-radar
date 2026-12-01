@@ -1,4 +1,4 @@
-# RolePulse — Implementation ToDo
+# CareerRadar — Implementation ToDo
 
 ## 1. Brand Assets, PWA & Route Configuration
 - [x] Generate and configure RolePulse brand icon (`app.config.ts` `logoUrl`, favicon, and mobile PWA icons).
@@ -44,3 +44,8 @@
 - [x] Write Vitest unit tests covering match scoring, alert evaluation, and sync normalization/seed uniqueness; pass `pnpm check`, `pnpm test`, and `pnpm build`.
 - [x] Start the dev server via `webdev.config PUT runtime/dev-commands`, verify HTTP 200 on `/`, `/api/health`, `/manus-routes.json`, `/manifest.webmanifest`, and tRPC endpoints.
 - [x] Run a read-only validation subagent to verify requirements and wiring, fix confirmed issues, and commit & push the checkpoint to `origin/main`.
+
+## 10. Vercel Deployment & README
+- [x] Prepare Vercel compatibility: export the shared Express app from root `index.ts`, serve generated frontend assets from root `public/`, keep route-aware HTML in the function, and add a `CRON_SECRET`-protected Vercel sync route without removing the existing Manus Heartbeat route.
+- [x] Configure the Vercel Hobby daily cron for 08:00 UTC and document the Vercel build, environment variables, MySQL migration, OAuth callback, cron, and verification steps in `README.md`.
+- [ ] Deploy CareerRadar to Vercel and verify the production URL, job listings, health/API routes, daily sync, and SEO metadata; update `README.md` with verified deployment information. Blocked until a Vercel-reachable MySQL `DATABASE_URL` and the matching Manus project/OAuth runtime settings are supplied securely.

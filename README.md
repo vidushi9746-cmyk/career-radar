@@ -1,6 +1,8 @@
 # CareerRadar — Live Internship & Job Discovery Platform
 
-**Live Production App:** [https://rolepulse-k8hryze7.manus.space](https://rolepulse-k8hryze7.manus.space)
+**Current live production app (Manus hosting):** [https://rolepulse-k8hryze7.manus.space](https://rolepulse-k8hryze7.manus.space)
+
+**Vercel status:** Vercel support is implemented, but no Vercel production URL is verified yet. A reachable MySQL database and the Manus OAuth/API settings are still required; the Manus URL above remains the live app until those settings are configured and tested.
 
 CareerRadar is a full-stack, mobile-installable (PWA) internship and job discovery platform built for students and early-career engineers. It continuously aggregates openings from live company ATS boards (Greenhouse & Lever) alongside multi-source job APIs (Remotive, Arbeitnow, Jobicy), computes deterministic skill-overlap match scores, runs AI-powered resume PDF parsing and role-fit gap analysis, and dispatches idempotent daily watchlist alert notifications into an in-app inbox.
 
@@ -11,7 +13,7 @@ CareerRadar is a full-stack, mobile-installable (PWA) internship and job discove
 1. **Zero-Friction Interactive Recruiter Demo Mode** — One-click `Try Demo` experience backed by `localStorage` with a sample candidate profile, 6-stage Kanban pipeline (`Saved → Applied → OA → Interviewing → Offer`), 2 active watchlist rules, unread notifications, analytics funnel, and live AI Role-Fit analysis — zero signup required.
 2. **Multi-Source Live Feed Ingestion (ATS + Aggregators)** — Parallel ingestion from **Greenhouse** (`stripe`, `figma`, `vercel`, `cloudflare`, `databricks`, `discord`), **Lever** (`spotify`), **Remotive**, **Arbeitnow**, and **Jobicy** with bounded concurrency, exponential backoff/retry, intern/early-career prioritization, HTML-to-Markdown normalization, skill extraction, and SHA-256 `externalKey` deduplication.
 3. **Resume PDF Auto-Fill & AI Skill-Gap Analyzer** — Pure-JavaScript PDF text extraction (`unpdf`) combined with structured JSON LLM inference (`gemini-3-flash-preview` with deterministic fallback) to auto-populate a candidate's Profile from a PDF resume and generate missing ATS keywords, tailored resume bullets, and interview prep topics per listing.
-4. **Closed-Loop Daily Watchlist Notifications** — Scheduled daily Heartbeat cron (`0 0 8 * * *` UTC → `POST /api/scheduled/daily-sync`) verifies signed JWT identity, syncs live boards, evaluates all active `jobAlerts` rules across users, deduplicates deliveries via a composite unique key `(userId, alertId, opportunityId)`, and populates the in-app **Watchlist Inbox** bell with unread counters.
+4. **Closed-Loop Daily Watchlist Notifications** — The existing Manus Heartbeat cron (`0 0 8 * * *` UTC → `POST /api/scheduled/daily-sync`) verifies signed JWT identity. Vercel uses its separate daily cron (`0 8 * * *` UTC → `GET /api/scheduled/vercel-daily-sync`) protected by `CRON_SECRET`. Both sync live boards, evaluate active `jobAlerts` rules, deduplicate deliveries by `(userId, alertId, opportunityId)`, and populate the in-app **Watchlist Inbox**.
 5. **Mobile-First PWA & Analytics Funnel** — Responsive bottom-tab mobile navigation, slide-up Vaul filter drawer, Recharts application funnel and skill-demand market pulse charts, and Web App Manifest + icons for iOS/Android Home Screen installation.
 
 ---
@@ -197,9 +199,17 @@ pnpm install
 Set the following environment variables in `.env`:
 ```env
 DATABASE_URL=mysql://user:password@localhost:3306/career_radar
-JWT_SECRET=your-session-signing-secret
+MANUS_PROJECT_ID=your-manus-project-id
+MANUS_JWT_SECRET=replace-with-a-long-random-session-secret
+MANUS_OAUTH_API_URL=https://your-manus-oauth-api
+MANUS_OAUTH_PORTAL_URL=https://your-manus-oauth-portal
+# Required to enable Vercel's scheduled feed sync; keep it private.
+CRON_SECRET=replace-with-a-long-random-cron-secret
+# Set only in production to the public HTTPS origin; omit for local development.
+# PUBLIC_ORIGIN=https://your-production-domain
 ```
-*(Optional for AI Resume & Gap Analysis via LLM proxy: `BUILT_IN_FORGE_API_URL` and `BUILT_IN_FORGE_API_KEY`. When omitted, CareerRadar falls back gracefully to its deterministic skill extractor and gap analyzer.)*
+
+`MANUS_JWT_SECRET` is the variable the application actually reads (not `JWT_SECRET`). Set `MANUS_API_URL` and `MANUS_API_KEY` if enabling Manus-backed AI, storage, or other service-proxy features; `MANUS_API_BROWSER_KEY` is optional and intended for browser-facing configuration only. Do not expose the database URL, session secret, service API key, or cron secret to client code.
 
 ### 3. Apply Database Migrations
 ```bash
@@ -221,16 +231,58 @@ pnpm build   # Production Vite + esbuild bundle
 
 ---
 
+## Vercel Deployment
+
+### Deployment status
+
+The code now has a Vercel Express entrypoint, a production asset preparation step, a Vercel-specific authenticated daily-sync endpoint, and a Hobby-compatible once-daily cron configuration; local production build and HTTP smoke checks pass. **Job listings and persistence require a reachable MySQL database, and login requires the Manus OAuth settings.** Keep the Manus URL above as the live production link until those services are configured and the Vercel deployment is verified. No unverified Vercel production URL is listed here.
+
+### Import and build
+
+1. In Vercel, import `vidushi9746-cmyk/career-radar` from GitHub and use the repository root as the project root.
+2. Use Node.js 22.x (also declared in `package.json`). The `vercel-build` script runs the existing production build and copies hashed Vite assets into the root `public/` directory for Vercel's CDN. The root `index.ts` exports the Express app; `vercel.json` includes the generated HTML shell in the function so the server can render route-specific SEO metadata. Do not set `dist/public` as Vercel's static output directory.
+3. Add the environment variables below in **Project Settings → Environment Variables**. Use production-scoped values for Production and separate values for Preview if you enable Preview deployments. Redeploy after changing environment variables.
+4. For the login callback, register `https://<your-production-domain>/api/oauth/callback` with the Manus OAuth configuration. Set `PUBLIC_ORIGIN` to that exact HTTPS origin after the domain is assigned.
+5. After configuring a MySQL 8 database, apply the Drizzle schema once with `pnpm db:push` from an environment that has the production `DATABASE_URL` available. This creates/updates schema only; it does not copy data from the existing Manus-hosted database.
+
+| Variable | Required for | Notes |
+| --- | --- | --- |
+| `DATABASE_URL` | Listings, accounts, alerts, and persistence | MySQL 8+ URL reachable from Vercel. Keep it server-side. |
+| `MANUS_PROJECT_ID` | Manus login and platform identity | Copy the exact ID from the Manus OAuth project. |
+| `MANUS_JWT_SECRET` | Signed application sessions | Use a long random secret; do not substitute `JWT_SECRET`. |
+| `MANUS_OAUTH_API_URL` | OAuth code exchange and user lookup | Copy the API URL from the existing Manus integration. |
+| `MANUS_OAUTH_PORTAL_URL` | Client-side sign-in redirect | Use the matching Manus OAuth portal URL. |
+| `CRON_SECRET` | Vercel scheduled daily sync | Set a strong private random value; Vercel sends it as `Authorization: Bearer …`. |
+| `MANUS_API_URL`, `MANUS_API_KEY` | Optional Manus-backed AI, storage, and service proxy features | The API key is server-only. AI analysis has a deterministic fallback when its LLM service is unavailable. |
+| `MANUS_API_BROWSER_KEY` | Optional browser-facing platform integrations | Public/browser-safe key only; never place a server credential here. |
+| `PUBLIC_ORIGIN` | Canonical URLs and SEO metadata | Set to the public HTTPS origin, with no trailing slash. |
+
+### Daily sync and verification
+
+`vercel.json` schedules `GET /api/scheduled/vercel-daily-sync` for `0 8 * * *` (08:00 UTC). That route checks `CRON_SECRET` and requires `DATABASE_URL` before syncing; the existing Manus Heartbeat endpoint remains unchanged. Vercel Hobby allows one cron run per day and its start time may drift by up to about 59 minutes. The Express function has a 300-second maximum duration. After deployment, verify `GET /api/health`, the public listing feed, the `/api/oauth/callback` setup, and the daily-sync result before sharing the Vercel URL.
+
+Keep all credentials in Vercel Environment Variables or a secrets manager—never in this README, source files, screenshots, or commit history. Official references: [Vercel Express deployment](https://vercel.com/docs/frameworks/backend/express), [Cron jobs](https://vercel.com/docs/schedules/cron-jobs/quickstart), and [environment variables](https://vercel.com/docs/environment-variables).
+
+---
+
 ## Project Structure
 
 ```text
 career-radar/
+├── index.ts                 # Vercel Express Function entrypoint
+├── vercel.json              # Vercel Function limits and daily cron schedule
+├── scripts/
+│   └── prepare-vercel-assets.mjs # Copy Vite assets into Vercel's root public/ directory
 ├── client/src/
 │   ├── components/         # AppShell (Demo Banner + Inbox Bell), AiRoleFitCard, OpportunityCard, Drawers
 │   ├── contexts/           # DemoModeContext (localStorage), ThemeContext
 │   ├── pages/              # Home, Alerts, Tracker, Analytics, Profile, OpportunityDetail
 │   └── lib/                # tRPC client
 ├── server/
+│   ├── app.ts               # Shared Express app factory for Vercel and local hosting
+│   ├── _core/
+│   │   ├── index.ts         # Local/Docker server startup and Vite dev middleware
+│   │   └── static.ts        # Production static-asset and route-aware SEO serving
 │   ├── services/
 │   │   ├── atsAdapters.ts  # Live Greenhouse & Lever company-board adapters
 │   │   ├── jobSync.ts      # Multi-source ingestion, normalization & deduplication

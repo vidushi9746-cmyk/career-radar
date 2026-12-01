@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { parse as parseCookieHeader } from "cookie";
 import type { Express, Request, Response } from "express";
 import { jwtVerify } from "jose";
@@ -12,6 +13,16 @@ interface VerifiedHeartbeatCaller {
   openId: string;
   taskUid: string;
   name: string;
+}
+
+export function isVercelCronAuthorized(
+  authorizationHeader: string | undefined,
+  cronSecret: string | undefined
+): boolean {
+  if (!cronSecret) return false;
+  const expected = Buffer.from(`Bearer ${cronSecret}`);
+  const actual = Buffer.from(authorizationHeader ?? "");
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
 /**
@@ -141,4 +152,45 @@ export function registerScheduledRoutes(app: Express): void {
       res.status(500).json({ ok: false, error: message });
     }
   });
+}
+
+export function registerVercelCronRoute(app: Express): void {
+  app.get(
+    "/api/scheduled/vercel-daily-sync",
+    async (req: Request, res: Response) => {
+      const cronSecret = process.env.CRON_SECRET;
+      if (!cronSecret) {
+        res.status(503).json({ ok: false, error: "Scheduled sync is not configured" });
+        return;
+      }
+      if (!isVercelCronAuthorized(req.headers.authorization, cronSecret)) {
+        res.status(401).json({ ok: false, error: "Unauthorized" });
+        return;
+      }
+      if (!process.env.DATABASE_URL) {
+        res.status(503).json({ ok: false, error: "Database is not configured" });
+        return;
+      }
+
+      try {
+        const result = await runMultiSourceSync(true);
+        const summary = `Synced ${result.totalFetched} roles (${result.totalInserted} new, ${result.totalDeduped} deduplicated, ${result.newNotifications} watchlist alerts dispatched)`;
+        res.status(200).json({
+          ok: true,
+          summary,
+          totalFetched: result.totalFetched,
+          totalInserted: result.totalInserted,
+          totalDeduped: result.totalDeduped,
+          newNotifications: result.newNotifications,
+          syncedAt: result.syncedAt,
+        });
+      } catch (error) {
+        console.error(
+          "[VercelCron] Daily sync failed:",
+          error instanceof Error ? error.message : "unknown error"
+        );
+        res.status(500).json({ ok: false, error: "Daily sync failed" });
+      }
+    }
+  );
 }

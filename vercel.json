@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "index.ts": {
+      "includeFiles": "dist/public/index.html",
+      "maxDuration": 300
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/scheduled/vercel-daily-sync",
+      "schedule": "0 8 * * *"
+    }
+  ]
+}
