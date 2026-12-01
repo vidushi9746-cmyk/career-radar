@@ -4,9 +4,9 @@ import { getOpportunityById, listAllOpportunities } from "../db";
 import { ensureCuratedSeedLoaded } from "./jobSync";
 
 export const DEFAULT_OG_IMAGE_URL =
-  "https://files.manuscdn.com/user_upload_by_module/session_file/310519664105716191/wtXqbwKZxLLLLcET.png";
+  "https://files.manuscdn.com/user_upload_by_module/session_file/310519664105716191/McWIWuiHjEoNbrgZ.png";
 
-const SITE_NAME = "RolePulse";
+const SITE_NAME = "CareerRadar";
 
 function escapeHtml(value: string): string {
   return value
@@ -74,7 +74,7 @@ export async function resolveRouteSeo(pathname: string): Promise<RenderedPageSeo
 
     return {
       status: 200,
-      title: "RolePulse — Live Internship & Job Radar",
+      title: "CareerRadar — Live Internship & Job Radar",
       description:
         "Discover fresh internships and full-time jobs aggregated daily with transparent skill-overlap matching, custom watchlist alerts, and an application tracker.",
       keywords:
@@ -88,7 +88,7 @@ export async function resolveRouteSeo(pathname: string): Promise<RenderedPageSeo
         description:
           "Live internship and job aggregator with transparent skill-overlap match scoring, custom watchlist alerts, and a 6-stage application tracker.",
       },
-      crawlerBodyHtml: `<main style="max-width:960px;margin:0 auto;padding:24px;font-family:sans-serif"><h1>RolePulse — Live Internship &amp; Job Radar</h1><p>Aggregated internships and full-time openings scored to your exact technical stack, with custom watchlist alerts and a 6-stage application tracker.</p><h2>Latest Openings (${opps.length} active)</h2><ul>${listHtml}</ul><nav><a href="/analytics">Career Analytics</a> · <a href="/alerts">Job Alerts</a> · <a href="/tracker">Application Tracker</a> · <a href="/profile">Skill Profile</a></nav></main>`,
+      crawlerBodyHtml: `<main style="max-width:960px;margin:0 auto;padding:24px;font-family:sans-serif"><h1>CareerRadar — Live Internship &amp; Job Radar</h1><p>Aggregated internships and full-time openings scored to your exact technical stack, with custom watchlist alerts and a 6-stage application tracker.</p><h2>Latest Openings (${opps.length} active)</h2><ul>${listHtml}</ul><nav><a href="/analytics">Career Analytics</a> · <a href="/alerts">Job Alerts</a> · <a href="/tracker">Application Tracker</a> · <a href="/profile">Skill Profile</a></nav></main>`,
     };
   }
 
@@ -100,17 +100,17 @@ export async function resolveRouteSeo(pathname: string): Promise<RenderedPageSeo
     if (!opp) {
       return {
         status: 404,
-        title: "Opportunity Not Found — RolePulse",
-        description: "This internship or job listing could not be found on RolePulse.",
-        keywords: "internships, jobs, RolePulse",
+        title: "Opportunity Not Found — CareerRadar",
+        description: "This internship or job listing could not be found on CareerRadar.",
+        keywords: "internships, jobs, CareerRadar",
         ogType: "website",
         noindex: true,
-        crawlerBodyHtml: `<main style="max-width:720px;margin:0 auto;padding:24px;font-family:sans-serif"><h1>Opportunity Not Found</h1><p>This listing may have expired or moved. <a href="/">Browse live internships and jobs on RolePulse</a>.</p></main>`,
+        crawlerBodyHtml: `<main style="max-width:720px;margin:0 auto;padding:24px;font-family:sans-serif"><h1>Opportunity Not Found</h1><p>This listing may have expired or moved. <a href="/">Browse live internships and jobs on CareerRadar</a>.</p></main>`,
       };
     }
 
     const skills = parseJsonStringArray(opp.skillsJson);
-    const title = `${opp.title} at ${opp.company} — RolePulse`.slice(0, 75);
+    const title = `${opp.title} at ${opp.company} — CareerRadar`.slice(0, 75);
     const description =
       `${opp.company} is hiring ${opp.title} (${opp.location}${opp.compensationText ? `, ${opp.compensationText}` : ""}). ${opp.summary}`.slice(
         0,
@@ -164,9 +164,9 @@ export async function resolveRouteSeo(pathname: string): Promise<RenderedPageSeo
   if (cleanPath === "/analytics") {
     return {
       status: 200,
-      title: "Career Analytics & Skill Demand — RolePulse",
+      title: "Career Analytics & Skill Demand — CareerRadar",
       description:
-        "Explore top in-demand skills, remote vs hybrid hiring trends, and your personal internship and job application funnel on RolePulse.",
+        "Explore top in-demand skills, remote vs hybrid hiring trends, and your personal internship and job application funnel on CareerRadar.",
       keywords: "career analytics, in-demand tech skills, internship trends, hiring funnel",
       ogType: "website",
       canonicalPath: "/analytics",
@@ -177,7 +177,7 @@ export async function resolveRouteSeo(pathname: string): Promise<RenderedPageSeo
   if (cleanPath === "/alerts") {
     return {
       status: 200,
-      title: "Custom Job Alerts & Watchlist — RolePulse",
+      title: "Custom Job Alerts & Watchlist — CareerRadar",
       description:
         "Create personalized internship and job watchlist alerts filtered by keywords, skills, work mode, and minimum skill-match score.",
       keywords: "job alerts, internship alerts, watchlist, remote job notifications",
@@ -190,7 +190,7 @@ export async function resolveRouteSeo(pathname: string): Promise<RenderedPageSeo
   if (cleanPath === "/tracker") {
     return {
       status: 200,
-      title: "Application Tracker Board — RolePulse",
+      title: "Application Tracker Board — CareerRadar",
       description:
         "Track every saved internship and job application across Saved, Applied, Online Assessment, Interviewing, Offer, and Rejected stages.",
       keywords: "application tracker, job search kanban, internship tracker, interview pipeline",
@@ -203,7 +203,7 @@ export async function resolveRouteSeo(pathname: string): Promise<RenderedPageSeo
   if (cleanPath === "/profile") {
     return {
       status: 200,
-      title: "Candidate Skill Profile — RolePulse",
+      title: "Candidate Skill Profile — CareerRadar",
       description:
         "Configure your technical skills, target roles, and graduation timeline to score every internship and job opening automatically.",
       keywords: "skill profile, resume skills, skill matching, internship readiness",
@@ -215,12 +215,12 @@ export async function resolveRouteSeo(pathname: string): Promise<RenderedPageSeo
 
   return {
     status: 404,
-    title: "Page Not Found — RolePulse",
-    description: "The requested page does not exist on RolePulse.",
-    keywords: "RolePulse, internships, jobs",
+    title: "Page Not Found — CareerRadar",
+    description: "The requested page does not exist on CareerRadar.",
+    keywords: "CareerRadar, internships, jobs",
     ogType: "website",
     noindex: true,
-    crawlerBodyHtml: `<main style="max-width:720px;margin:0 auto;padding:24px;font-family:sans-serif"><h1>Page Not Found</h1><p><a href="/">Return to RolePulse</a></p></main>`,
+    crawlerBodyHtml: `<main style="max-width:720px;margin:0 auto;padding:24px;font-family:sans-serif"><h1>Page Not Found</h1><p><a href="/">Return to CareerRadar</a></p></main>`,
   };
 }
 
@@ -249,7 +249,7 @@ export function injectSeoIntoHtml(
     `<meta property="og:image" content="${DEFAULT_OG_IMAGE_URL}" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
-    `<meta property="og:image:alt" content="RolePulse — Live Internship & Job Radar" />`,
+    `<meta property="og:image:alt" content="CareerRadar — Live Internship & Job Radar" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${escapeHtml(seo.title)}" />`,
     `<meta name="twitter:description" content="${escapeHtml(seo.description)}" />`,

@@ -728,7 +728,7 @@ export default function Profile() {
                 </div>
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                RolePulse ships with a Web App Manifest and mobile bottom navigation so
+                CareerRadar ships with a Web App Manifest and mobile bottom navigation so
                 you can pin it directly to your phone&apos;s home screen:
               </p>
               <div className="rounded-xl bg-secondary/50 p-3 text-xs space-y-2 text-muted-foreground">

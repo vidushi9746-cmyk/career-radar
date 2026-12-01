@@ -650,7 +650,7 @@ export default function Alerts() {
               {form.id ? "Edit Job Alert Rule" : "Create Job Alert Rule"}
             </DialogTitle>
             <DialogDescription>
-              Define the exact criteria you want RolePulse to monitor.
+              Define the exact criteria you want CareerRadar to monitor.
             </DialogDescription>
           </DialogHeader>
 

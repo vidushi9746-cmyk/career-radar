@@ -159,7 +159,7 @@ export function AiRoleFitCard({
               </span>
               <span className="text-[11px] font-mono-tabular text-muted-foreground">
                 {result.analysis.usedAi
-                  ? "Powered by RolePulse AI"
+                  ? "Powered by CareerRadar AI"
                   : "Deterministic Skill Gap Engine"}
               </span>
             </div>

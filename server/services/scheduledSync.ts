@@ -111,7 +111,7 @@ export function registerScheduledRoutes(app: Express): void {
         res.status(200).json({
           ok: true,
           skipped: true,
-          reason: "Schedule disabled in RolePulse config",
+          reason: "Schedule disabled in CareerRadar config",
           taskUid: caller.taskUid,
         });
         return;

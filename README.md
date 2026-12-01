@@ -1,8 +1,8 @@
-# RolePulse — Live Internship & Job Discovery Platform
+# CareerRadar — Live Internship & Job Discovery Platform
 
 **Live Production App:** [https://rolepulse-k8hryze7.manus.space](https://rolepulse-k8hryze7.manus.space)
 
-RolePulse is a full-stack, mobile-installable (PWA) internship and job discovery platform built for students and early-career engineers. It continuously aggregates openings from live company ATS boards (Greenhouse & Lever) alongside multi-source job APIs (Remotive, Arbeitnow, Jobicy), computes deterministic skill-overlap match scores, runs AI-powered resume PDF parsing and role-fit gap analysis, and dispatches idempotent daily watchlist alert notifications into an in-app inbox.
+CareerRadar is a full-stack, mobile-installable (PWA) internship and job discovery platform built for students and early-career engineers. It continuously aggregates openings from live company ATS boards (Greenhouse & Lever) alongside multi-source job APIs (Remotive, Arbeitnow, Jobicy), computes deterministic skill-overlap match scores, runs AI-powered resume PDF parsing and role-fit gap analysis, and dispatches idempotent daily watchlist alert notifications into an in-app inbox.
 
 ---
 
@@ -158,7 +158,7 @@ erDiagram
 
 ## Transparent Match-Scoring Algorithm
 
-RolePulse uses a deterministic, explainable scoring engine (`shared/matching.ts`) so candidates always see *why* a role received its score:
+CareerRadar uses a deterministic, explainable scoring engine (`shared/matching.ts`) so candidates always see *why* a role received its score:
 
 - **Skill Overlap (70% weight):** Case-insensitive normalized intersection between the candidate's profile skills and the listing's extracted skill stack (`matchedSkills.length / requiredSkills.length * 70`).
 - **Target Role Category Alignment (15% bonus):** Awarded when the listing's `category` matches one of the candidate's `targetRoles`.
@@ -196,10 +196,10 @@ pnpm install
 ### 2. Configure Environment Variables
 Set the following environment variables in `.env`:
 ```env
-DATABASE_URL=mysql://user:password@localhost:3306/rolepulse
+DATABASE_URL=mysql://user:password@localhost:3306/career_radar
 JWT_SECRET=your-session-signing-secret
 ```
-*(Optional for AI Resume & Gap Analysis via LLM proxy: `BUILT_IN_FORGE_API_URL` and `BUILT_IN_FORGE_API_KEY`. When omitted, RolePulse falls back gracefully to its deterministic skill extractor and gap analyzer.)*
+*(Optional for AI Resume & Gap Analysis via LLM proxy: `BUILT_IN_FORGE_API_URL` and `BUILT_IN_FORGE_API_KEY`. When omitted, CareerRadar falls back gracefully to its deterministic skill extractor and gap analyzer.)*
 
 ### 3. Apply Database Migrations
 ```bash
@@ -224,7 +224,7 @@ pnpm build   # Production Vite + esbuild bundle
 ## Project Structure
 
 ```text
-rolepulse/
+career-radar/
 ├── client/src/
 │   ├── components/         # AppShell (Demo Banner + Inbox Bell), AiRoleFitCard, OpportunityCard, Drawers
 │   ├── contexts/           # DemoModeContext (localStorage), ThemeContext

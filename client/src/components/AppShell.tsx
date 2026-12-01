@@ -202,7 +202,7 @@ export function AppShell({ children }: AppShellProps) {
             <BrandMark />
             <div className="flex flex-col leading-none">
               <span className="font-display text-base sm:text-lg font-bold tracking-tight text-foreground">
-                RolePulse
+                CareerRadar
               </span>
               <span className="hidden sm:inline text-[10px] font-mono-tabular uppercase tracking-wider text-muted-foreground">
                 Internship &amp; Job Radar

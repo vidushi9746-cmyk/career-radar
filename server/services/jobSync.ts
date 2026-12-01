@@ -250,7 +250,7 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 8000): Promise<T
       signal: controller.signal,
       headers: {
         Accept: "application/json",
-        "User-Agent": "RolePulse/1.0 (+https://rolepulse.app)",
+        "User-Agent": "CareerRadar/1.0 (+https://careerradar.app)",
       },
     });
     if (!res.ok) {
@@ -526,7 +526,7 @@ export async function ensureCuratedSeedLoaded(): Promise<void> {
       });
     } catch (error) {
       seedPromise = null;
-      console.warn("[RolePulse Seed] Failed to load curated directory:", error);
+      console.warn("[CareerRadar Seed] Failed to load curated directory:", error);
     }
   })();
   return seedPromise;
@@ -621,7 +621,7 @@ export async function runMultiSourceSync(includeLiveApis = true): Promise<FullSy
     const fanout = await runAlertFanout();
     newNotifications = fanout.newNotifications;
   } catch (err) {
-    console.warn("[RolePulse Sync] Alert fan-out error:", err);
+    console.warn("[CareerRadar Sync] Alert fan-out error:", err);
   }
 
   return {

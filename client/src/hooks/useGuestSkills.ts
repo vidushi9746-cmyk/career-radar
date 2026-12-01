@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-const STORAGE_KEY = "rolepulse_guest_skills_v1";
+const STORAGE_KEY = "careerradar_guest_skills_v1";
 const DEFAULT_GUEST_SKILLS = ["TypeScript", "React", "Python", "SQL", "Git"];
 
 export function useGuestSkills() {

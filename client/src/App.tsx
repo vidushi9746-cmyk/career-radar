@@ -20,7 +20,7 @@ function RouteFallback() {
     <div className="min-h-screen flex items-center justify-center bg-background text-muted-foreground">
       <div className="flex items-center gap-2 text-sm">
         <Loader2 className="h-5 w-5 animate-spin text-primary" />
-        <span>Loading RolePulse...</span>
+        <span>Loading CareerRadar...</span>
       </div>
     </div>
   );
@@ -31,11 +31,11 @@ function Router() {
 
   useEffect(() => {
     const titles: Record<string, string> = {
-      "/": "RolePulse — Live Internship & Job Radar",
-      "/alerts": "Custom Job Alerts & Watchlist — RolePulse",
-      "/tracker": "Application Tracker Board — RolePulse",
-      "/analytics": "Career Analytics & Skill Demand — RolePulse",
-      "/profile": "Candidate Skill Profile — RolePulse",
+      "/": "CareerRadar — Live Internship & Job Radar",
+      "/alerts": "Custom Job Alerts & Watchlist — CareerRadar",
+      "/tracker": "Application Tracker Board — CareerRadar",
+      "/analytics": "Career Analytics & Skill Demand — CareerRadar",
+      "/profile": "Candidate Skill Profile — CareerRadar",
     };
     if (titles[location]) {
       document.title = titles[location];

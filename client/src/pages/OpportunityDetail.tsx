@@ -76,7 +76,7 @@ export default function OpportunityDetail() {
         setNotes(query.data.application?.notes ?? "");
         setNextStep(query.data.application?.nextStep ?? "");
       }
-      document.title = `${query.data.title} at ${query.data.company} — RolePulse`;
+      document.title = `${query.data.title} at ${query.data.company} — CareerRadar`;
     }
   }, [query.data, isDemoActive, demoApp?.notes, demoApp?.nextStep]);
 

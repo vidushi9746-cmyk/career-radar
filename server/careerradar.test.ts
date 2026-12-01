@@ -11,7 +11,7 @@ import {
 } from "./services/jobSync";
 import { buildCuratedSeedOpportunities } from "./services/seedData";
 
-describe("RolePulse skill-overlap match scoring", () => {
+describe("CareerRadar skill-overlap match scoring", () => {
   it("returns 0 when candidate has no skills", () => {
     const res = computeMatchScore(
       { skills: [] },
@@ -52,7 +52,7 @@ describe("RolePulse skill-overlap match scoring", () => {
   });
 });
 
-describe("RolePulse alert rule matching", () => {
+describe("CareerRadar alert rule matching", () => {
   const sampleOpp = {
     title: "Frontend Engineering Intern",
     company: "Vercel",
@@ -116,7 +116,7 @@ describe("RolePulse alert rule matching", () => {
   });
 });
 
-describe("RolePulse job sync normalization & curated seed", () => {
+describe("CareerRadar job sync normalization & curated seed", () => {
   it("strips HTML tags cleanly and extracts normalized skills", () => {
     const clean = stripHtmlToMarkdownText(
       "<p>We use <strong>TypeScript</strong> &amp; React with PostgreSQL and Docker.</p>"
@@ -157,11 +157,11 @@ describe("RolePulse job sync normalization & curated seed", () => {
   });
 });
 
-describe("RolePulse SEO metadata & social preview cards", () => {
+describe("CareerRadar SEO metadata & social preview cards", () => {
   it("resolves 200 SEO metadata with Open Graph and crawler HTML for home route", async () => {
     const seo = await resolveRouteSeo("/");
     expect(seo.status).toBe(200);
-    expect(seo.title).toContain("RolePulse");
+    expect(seo.title).toContain("CareerRadar");
     expect(seo.title.length).toBeGreaterThanOrEqual(20);
     expect(seo.title.length).toBeLessThanOrEqual(65);
     expect(seo.description.length).toBeGreaterThanOrEqual(50);
@@ -187,7 +187,7 @@ describe("RolePulse SEO metadata & social preview cards", () => {
   });
 });
 
-describe("RolePulse scheduled daily sync authentication", () => {
+describe("CareerRadar scheduled daily sync authentication", () => {
   it("fails closed when Heartbeat app_session_id cookie is missing", async () => {
     const reqWithoutCookie = { headers: {} } as unknown as Request;
     await expect(verifyHeartbeatRequest(reqWithoutCookie)).rejects.toThrow(
@@ -205,7 +205,7 @@ import {
 import { analyzeRoleFitGap, parseResumeProfile } from "./services/aiCareer";
 import type { Request } from "express";
 
-describe("RolePulse Greenhouse & Lever ATS adapters", () => {
+describe("CareerRadar Greenhouse & Lever ATS adapters", () => {
   it("configures live company boards and prioritizes internships & early-career engineering roles", () => {
     expect(GREENHOUSE_BOARDS.length).toBeGreaterThanOrEqual(5);
     expect(LEVER_BOARDS.length).toBeGreaterThanOrEqual(1);
@@ -219,11 +219,11 @@ describe("RolePulse Greenhouse & Lever ATS adapters", () => {
   });
 });
 
-describe("RolePulse Resume Parser & AI Gap Analyzer", () => {
+describe("CareerRadar Resume Parser & AI Gap Analyzer", () => {
   it("extracts skills, graduation year, and headline from resume plain text", async () => {
     const parsed = await parseResumeProfile({
       resumeText:
-        "Jane Doe — B.Tech Computer Science Student at IIT Delhi, Class of 2027. Skills: TypeScript, React, Node.js, Python, PostgreSQL, Docker, AWS. Built RolePulse full-stack internship tracker.",
+        "Jane Doe — B.Tech Computer Science Student at IIT Delhi, Class of 2027. Skills: TypeScript, React, Node.js, Python, PostgreSQL, Docker, AWS. Built CareerRadar full-stack internship tracker.",
     });
     expect(parsed.skills).toEqual(
       expect.arrayContaining(["TypeScript", "React", "Python", "Docker"])

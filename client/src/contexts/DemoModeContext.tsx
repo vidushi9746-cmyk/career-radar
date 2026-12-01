@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 
-const STORAGE_KEY = "rolepulse_recruiter_demo_v1";
+const STORAGE_KEY = "careerradar_recruiter_demo_v1";
 
 export interface DemoCandidateProfile {
   headline: string;
@@ -302,7 +302,7 @@ export function DemoModeProvider({ children }: { children: ReactNode }) {
           {
             stage: "applied",
             notes:
-              "Submitted tailored resume highlighting RolePulse full-stack architecture and live ATS sync pipeline.",
+              "Submitted tailored resume highlighting CareerRadar full-stack architecture and live ATS sync pipeline.",
             nextStep: "Follow up with campus recruiter next Monday",
             daysAgo: 5,
             deadlineInDays: 8,

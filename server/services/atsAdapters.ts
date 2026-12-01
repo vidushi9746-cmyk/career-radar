@@ -87,7 +87,7 @@ async function fetchJsonWithRetry<T>(
         signal: controller.signal,
         headers: {
           Accept: "application/json",
-          "User-Agent": "RolePulse-ATS-Sync/1.0",
+          "User-Agent": "CareerRadar-ATS-Sync/1.0",
         },
       });
       if (!res.ok) {
