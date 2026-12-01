@@ -118,7 +118,7 @@ export function registerScheduledRoutes(app: Express): void {
       }
 
       const result = await runMultiSourceSync(true);
-      const summary = `Synced ${result.totalFetched} roles (${result.totalInserted} new, ${result.totalDeduped} deduplicated)`;
+      const summary = `Synced ${result.totalFetched} roles (${result.totalInserted} new, ${result.totalDeduped} deduplicated, ${result.newNotifications} watchlist alerts dispatched)`;
       await recordScheduledSyncRun(caller.taskUid, "success", summary);
 
       res.status(200).json({
@@ -128,6 +128,7 @@ export function registerScheduledRoutes(app: Express): void {
         totalFetched: result.totalFetched,
         totalInserted: result.totalInserted,
         totalDeduped: result.totalDeduped,
+        newNotifications: result.newNotifications,
         syncedAt: result.syncedAt,
       });
     } catch (error) {

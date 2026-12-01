@@ -24,11 +24,16 @@ import {
   listScheduledSyncConfigs,
   listUserAlerts,
   listUserApplications,
+  listUserNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
   updateUserAlert,
   updateUserApplicationById,
   upsertCandidateProfile,
   upsertUserApplication,
 } from "./db";
+import { analyzeRoleFitGap, parseResumeProfile } from "./services/aiCareer";
+import { runAlertFanout } from "./services/alertFanout";
 import { ensureCuratedSeedLoaded, runMultiSourceSync } from "./services/jobSync";
 
 const stageEnum = z.enum([
@@ -334,6 +339,7 @@ export const appRouter = router({
             totalFetched: recent.reduce((s, r) => s + r.fetchedCount, 0),
             totalInserted: 0,
             totalDeduped: recent.reduce((s, r) => s + r.dedupedCount, 0),
+            newNotifications: 0,
             reports: recent.map(r => ({
               source: r.source,
               status: r.status,
@@ -628,7 +634,7 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ ctx, input }) => {
-        return createUserAlert(ctx.user.id, {
+        const created = await createUserAlert(ctx.user.id, {
           name: input.name,
           keywords: input.keywords,
           roleType: input.roleType,
@@ -640,6 +646,8 @@ export const appRouter = router({
           isActive: true,
           lastCheckedAt: new Date(),
         });
+        await runAlertFanout({ userId: ctx.user.id }).catch(() => null);
+        return created;
       }),
 
     update: protectedProcedure
@@ -670,6 +678,7 @@ export const appRouter = router({
         if (!updated) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Alert not found" });
         }
+        await runAlertFanout({ userId: ctx.user.id }).catch(() => null);
         return updated;
       }),
 
@@ -884,6 +893,156 @@ export const appRouter = router({
         personal,
       };
     }),
+  }),
+
+  notifications: router({
+    list: protectedProcedure.query(async ({ ctx }) => {
+      const rows = await listUserNotifications(ctx.user.id, 30);
+      const items = rows.map(({ notification, opportunity }) => ({
+        id: notification.id,
+        alertId: notification.alertId,
+        alertName: notification.alertName,
+        opportunityId: notification.opportunityId,
+        matchScore: notification.matchScore,
+        isRead: notification.isRead,
+        createdAt: notification.createdAt,
+        opportunity: {
+          id: opportunity.id,
+          title: opportunity.title,
+          company: opportunity.company,
+          roleType: opportunity.roleType,
+          workMode: opportunity.workMode,
+          location: opportunity.location,
+          source: opportunity.source,
+          compensationText: opportunity.compensationText,
+        },
+      }));
+      const unreadCount = items.filter(item => !item.isRead).length;
+      return { items, unreadCount };
+    }),
+
+    markRead: protectedProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        await markNotificationRead(ctx.user.id, input.id);
+        return { success: true } as const;
+      }),
+
+    markAllRead: protectedProcedure.mutation(async ({ ctx }) => {
+      await markAllNotificationsRead(ctx.user.id);
+      return { success: true } as const;
+    }),
+  }),
+
+  ai: router({
+    parseResume: publicProcedure
+      .input(
+        z.object({
+          pdfBase64: z.string().max(7_000_000).optional(),
+          resumeText: z.string().max(35_000).optional(),
+        })
+      )
+      .mutation(async ({ input }) => {
+        if (!input.pdfBase64 && !input.resumeText?.trim()) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Provide a PDF resume upload or paste resume text.",
+          });
+        }
+        try {
+          return await parseResumeProfile(input);
+        } catch (err) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              err instanceof Error
+                ? err.message
+                : "Could not parse the uploaded resume.",
+          });
+        }
+      }),
+
+    analyzeRoleFit: publicProcedure
+      .input(
+        z.object({
+          opportunityId: z.number().int().positive(),
+          candidateSkills: z.array(z.string().trim().max(50)).max(40).optional(),
+          candidateHeadline: z.string().max(200).optional(),
+          targetRoles: z.array(z.string().trim().max(80)).max(12).optional(),
+          preferredWorkModes: z.array(z.string().trim().max(32)).max(4).optional(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        await ensureCuratedSeedLoaded();
+        const opp = await getOpportunityById(input.opportunityId);
+        if (!opp) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Opportunity not found",
+          });
+        }
+
+        const savedProfile =
+          ctx.user && !input.candidateSkills
+            ? await getCandidateProfile(ctx.user.id)
+            : undefined;
+
+        const skills =
+          input.candidateSkills ??
+          (savedProfile ? parseJsonStringArray(savedProfile.skillsJson) : []);
+        const targetRoles =
+          input.targetRoles ??
+          (savedProfile
+            ? parseJsonStringArray(savedProfile.targetRolesJson)
+            : []);
+        const preferredWorkModes =
+          input.preferredWorkModes ??
+          (savedProfile
+            ? parseJsonStringArray(savedProfile.preferredWorkModesJson)
+            : []);
+        const headline =
+          input.candidateHeadline ?? savedProfile?.headline ?? "";
+
+        if (skills.length === 0) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message:
+              "Add skills to your Profile (or turn on Demo Mode) before running AI Gap Analysis.",
+          });
+        }
+
+        const oppSkills = parseJsonStringArray(opp.skillsJson);
+        const match = computeMatchScore(
+          {
+            skills,
+            targetRoles,
+            preferredWorkModes,
+          },
+          {
+            skills: oppSkills,
+            category: opp.category,
+            roleType: opp.roleType,
+            workMode: opp.workMode,
+          }
+        );
+
+        const analysis = await analyzeRoleFitGap({
+          title: opp.title,
+          company: opp.company,
+          category: opp.category,
+          description: opp.description,
+          requiredSkills: oppSkills,
+          candidateSkills: skills,
+          candidateHeadline: headline,
+          matchScore: match.score,
+        });
+
+        return {
+          opportunityId: opp.id,
+          match,
+          analysis,
+        };
+      }),
   }),
 });
 

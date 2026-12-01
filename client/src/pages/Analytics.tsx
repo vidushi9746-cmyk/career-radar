@@ -2,8 +2,9 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { startLogin } from "@/const";
+import { useDemoMode } from "@/contexts/DemoModeContext";
 import { trpc } from "@/lib/trpc";
-import { formatStageLabel } from "@shared/matching";
+import { APPLICATION_STAGES, formatStageLabel } from "@shared/matching";
 import { format } from "date-fns";
 import {
   Briefcase,
@@ -12,8 +13,11 @@ import {
   Layers,
   Loader2,
   LogIn,
+  Sparkles,
   TrendingUp,
 } from "lucide-react";
+import { useMemo } from "react";
+import { toast } from "sonner";
 import {
   Area,
   AreaChart,
@@ -34,12 +38,132 @@ const PIE_COLORS = ["#2563EB", "#059669", "#7C3AED", "#D97706"];
 
 export default function Analytics() {
   const { isAuthenticated } = useAuth();
+  const { isDemoMode, demoProfile, demoApplications, enableDemoMode } =
+    useDemoMode();
+  const isDemoActive = !isAuthenticated && isDemoMode;
+
   const summaryQuery = trpc.analytics.summary.useQuery(undefined, {
     staleTime: 30_000,
   });
+  const demoCatalogQuery = trpc.opportunities.list.useQuery(
+    { sortBy: "newest", guestSkills: demoProfile.skills.slice(0, 40) },
+    { enabled: isDemoActive, staleTime: 60_000 }
+  );
 
   const market = summaryQuery.data?.market;
-  const personal = summaryQuery.data?.personal;
+
+  const demoPersonal = useMemo(() => {
+    if (!isDemoActive || demoApplications.length === 0) return null;
+    const oppMap = new Map(
+      (demoCatalogQuery.data?.items ?? []).map(o => [o.id, o])
+    );
+    const stageCounts: Record<string, number> = {};
+    for (const s of APPLICATION_STAGES) stageCounts[s.value] = 0;
+    for (const app of demoApplications) {
+      stageCounts[app.stage] = (stageCounts[app.stage] ?? 0) + 1;
+    }
+    const funnel = APPLICATION_STAGES.map(s => ({
+      stage: s.value,
+      label: s.shortLabel,
+      fullLabel: s.label,
+      count: stageCounts[s.value] ?? 0,
+    }));
+    const now = new Date();
+    const weekMs = 7 * 24 * 60 * 60 * 1000;
+    const weeklyActivity = Array.from({ length: 6 }, (_, idx) => {
+      const weeksAgo = 5 - idx;
+      const end = new Date(now.getTime() - weeksAgo * weekMs);
+      const start = new Date(end.getTime() - weekMs);
+      const label =
+        weeksAgo === 0
+          ? "This wk"
+          : end.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const saved = demoApplications.filter(a => {
+        const d = new Date(a.createdAt);
+        return d >= start && d <= end;
+      }).length;
+      const applied = demoApplications.filter(a => {
+        if (!a.appliedAt) return false;
+        const d = new Date(a.appliedAt);
+        return d >= start && d <= end;
+      }).length;
+      return { week: label, saved, applied };
+    });
+    const totalAppliedOrBeyond =
+      (stageCounts["applied"] ?? 0) +
+      (stageCounts["oa"] ?? 0) +
+      (stageCounts["interviewing"] ?? 0) +
+      (stageCounts["offer"] ?? 0) +
+      (stageCounts["rejected"] ?? 0);
+    const activeInterviewsOrOffers =
+      (stageCounts["oa"] ?? 0) +
+      (stageCounts["interviewing"] ?? 0) +
+      (stageCounts["offer"] ?? 0);
+    const responseRate =
+      totalAppliedOrBeyond > 0
+        ? Math.round((activeInterviewsOrOffers / totalAppliedOrBeyond) * 100)
+        : 0;
+    const scores = demoApplications
+      .map(a => oppMap.get(a.opportunityId)?.match.score)
+      .filter((s): s is number => typeof s === "number");
+    const avgMatchScore =
+      scores.length > 0
+        ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+        : 78;
+    const nowMs = Date.now();
+    const upcomingDeadlines = demoApplications
+      .map(a => {
+        const opp = oppMap.get(a.opportunityId);
+        if (!opp) return null;
+        const eff = a.customDeadlineAt
+          ? new Date(a.customDeadlineAt)
+          : opp.deadlineAt
+            ? new Date(opp.deadlineAt)
+            : null;
+        return {
+          applicationId: a.id,
+          opportunityId: opp.id,
+          title: opp.title,
+          company: opp.company,
+          stage: a.stage,
+          deadlineAt: eff,
+        };
+      })
+      .filter(
+        (item): item is NonNullable<typeof item> =>
+          Boolean(
+            item &&
+              item.deadlineAt &&
+              item.deadlineAt.getTime() >= nowMs &&
+              item.deadlineAt.getTime() <= nowMs + 14 * 24 * 60 * 60 * 1000 &&
+              item.stage !== "rejected" &&
+              item.stage !== "offer"
+          )
+      )
+      .sort(
+        (a, b) =>
+          (a.deadlineAt?.getTime() ?? 0) - (b.deadlineAt?.getTime() ?? 0)
+      )
+      .slice(0, 6);
+
+    return {
+      totalTracked: demoApplications.length,
+      totalAppliedOrBeyond,
+      interviewsAndOffers: activeInterviewsOrOffers,
+      offersCount: stageCounts["offer"] ?? 0,
+      responseRate,
+      avgMatchScore,
+      funnel,
+      weeklyActivity,
+      upcomingDeadlines,
+    };
+  }, [isDemoActive, demoApplications, demoCatalogQuery.data?.items]);
+
+  const personal = isAuthenticated
+    ? summaryQuery.data?.personal
+    : isDemoActive
+      ? demoPersonal
+      : null;
 
   return (
     <AppShell>
@@ -54,15 +178,29 @@ export default function Analytics() {
               current listings.
             </p>
           </div>
-          {!isAuthenticated && (
-            <Button
-              type="button"
-              onClick={() => startLogin()}
-              className="rounded-xl gap-2 font-semibold"
-            >
-              <LogIn className="h-4 w-4" />
-              Sign In for Personal Funnel
-            </Button>
+          {!isAuthenticated && !isDemoActive && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                onClick={() => {
+                  enableDemoMode();
+                  toast.success("Loaded interactive demo funnel & analytics!");
+                }}
+                className="rounded-xl gap-2 font-semibold"
+              >
+                <Sparkles className="h-4 w-4" />
+                Try Demo Funnel
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => startLogin()}
+                className="rounded-xl gap-2 font-semibold"
+              >
+                <LogIn className="h-4 w-4" />
+                Sign In
+              </Button>
+            </div>
           )}
         </div>
 

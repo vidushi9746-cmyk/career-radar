@@ -1,22 +1,33 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { startLogin } from "@/const";
+import { useDemoMode } from "@/contexts/DemoModeContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
+import { formatDistanceToNow } from "date-fns";
 import {
   BarChart3,
   Bell,
   Briefcase,
+  CheckCheck,
   Compass,
+  FlaskConical,
+  Inbox,
   LogIn,
   LogOut,
   Moon,
+  RotateCcw,
+  Sparkles,
   Sun,
   UserCircle2,
+  X,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Link, useLocation } from "wouter";
 import { Button } from "./ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 const NAV_ITEMS = [
   { href: "/", label: "Explore", icon: Compass },
@@ -60,13 +71,73 @@ export function AppShell({ children }: AppShellProps) {
   const [location] = useLocation();
   const { user, isAuthenticated, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const {
+    isDemoMode,
+    demoApplications,
+    demoNotifications,
+    demoUnreadCount,
+    enableDemoMode,
+    disableDemoMode,
+    resetDemoData,
+    seedFromCatalogIfNeeded,
+    markDemoNotificationRead,
+    markAllDemoNotificationsRead,
+  } = useDemoMode();
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const utils = trpc.useUtils();
 
   const applicationsQuery = trpc.applications.list.useQuery(undefined, {
     enabled: isAuthenticated,
     staleTime: 30_000,
   });
 
-  const trackedCount = applicationsQuery.data?.length ?? 0;
+  const notificationsQuery = trpc.notifications.list.useQuery(undefined, {
+    enabled: isAuthenticated,
+    staleTime: 30_000,
+  });
+
+  // Ensure demo applications & inbox notifications are seeded with real catalog IDs whenever demo mode turns on
+  const demoCatalogQuery = trpc.opportunities.list.useQuery(
+    { sortBy: "newest" },
+    {
+      enabled: !isAuthenticated && isDemoMode && demoApplications.length === 0,
+      staleTime: 60_000,
+    }
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated && isDemoMode && demoCatalogQuery.data?.items?.length) {
+      seedFromCatalogIfNeeded(demoCatalogQuery.data.items);
+    }
+  }, [isAuthenticated, isDemoMode, demoCatalogQuery.data, seedFromCatalogIfNeeded]);
+
+  const markReadMutation = trpc.notifications.markRead.useMutation({
+    onSuccess: () => utils.notifications.list.invalidate(),
+  });
+  const markAllReadMutation = trpc.notifications.markAllRead.useMutation({
+    onSuccess: () => {
+      utils.notifications.list.invalidate();
+      toast.success("All notifications marked as read");
+    },
+  });
+
+  const isDemoActive = !isAuthenticated && isDemoMode;
+  const trackedCount = isAuthenticated
+    ? (applicationsQuery.data?.length ?? 0)
+    : isDemoActive
+      ? demoApplications.length
+      : 0;
+
+  const inboxItems = isAuthenticated
+    ? (notificationsQuery.data?.items ?? [])
+    : isDemoActive
+      ? demoNotifications
+      : [];
+  const unreadCount = isAuthenticated
+    ? (notificationsQuery.data?.unreadCount ?? 0)
+    : isDemoActive
+      ? demoUnreadCount
+      : 0;
 
   const isNavActive = (href: string) => {
     if (href === "/") return location === "/" || location.startsWith("/opportunities/");
@@ -75,11 +146,59 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
+      {/* Interactive Recruiter Demo Mode Banner */}
+      {isDemoActive && (
+        <div className="border-b border-blue-200 dark:border-blue-900/70 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-600 text-white">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 font-semibold shrink-0">
+                <FlaskConical className="h-3.5 w-3.5" />
+                Recruiter Demo Mode
+              </span>
+              <span className="truncate text-white/90">
+                Interactive sample profile, 6-stage pipeline, alerts &amp; AI analyzer active locally — zero signup required.
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  resetDemoData();
+                  toast.success("Demo workspace reset to defaults");
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2.5 py-1 text-[11px] font-medium transition-colors"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => startLogin()}
+                className="inline-flex items-center gap-1 rounded-full bg-white text-blue-700 hover:bg-blue-50 px-2.5 py-1 text-[11px] font-semibold transition-colors"
+              >
+                Sign In to Save
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  disableDemoMode();
+                  toast.info("Exited Recruiter Demo Mode");
+                }}
+                aria-label="Exit demo mode"
+                className="inline-flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 p-1 transition-colors"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Header */}
       <header className="sticky top-0 z-40 border-b border-border/80 bg-card/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 sm:h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 sm:h-16 max-w-7xl items-center justify-between gap-2 sm:gap-3 px-4 sm:px-6">
           {/* Brand */}
-          <Link href="/" className="flex items-center gap-2.5 group">
+          <Link href="/" className="flex items-center gap-2.5 group shrink-0">
             <BrandMark />
             <div className="flex flex-col leading-none">
               <span className="font-display text-base sm:text-lg font-bold tracking-tight text-foreground">
@@ -123,7 +242,138 @@ export function AppShell({ children }: AppShellProps) {
           </nav>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Notification Inbox Bell */}
+            {(isAuthenticated || isDemoActive) && (
+              <Popover open={inboxOpen} onOpenChange={setInboxOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Watchlist notification inbox"
+                    className="relative h-9 w-9 rounded-full"
+                  >
+                    <Inbox className="h-4 w-4" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-mono-tabular font-bold text-white ring-2 ring-card">
+                        {unreadCount > 9 ? "9+" : unreadCount}
+                      </span>
+                    )}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  className="w-80 sm:w-96 p-0 rounded-2xl overflow-hidden shadow-lg"
+                >
+                  <div className="flex items-center justify-between border-b border-border px-4 py-3 bg-secondary/40">
+                    <div>
+                      <h3 className="font-display text-sm font-semibold">
+                        Watchlist Inbox
+                      </h3>
+                      <p className="text-[11px] text-muted-foreground">
+                        {unreadCount > 0
+                          ? `${unreadCount} unread alert match${unreadCount === 1 ? "" : "es"}`
+                          : "All caught up on watchlist matches"}
+                      </p>
+                    </div>
+                    {unreadCount > 0 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          if (isAuthenticated) {
+                            markAllReadMutation.mutate();
+                          } else {
+                            markAllDemoNotificationsRead();
+                            toast.success("Demo notifications marked as read");
+                          }
+                        }}
+                        className="h-7 rounded-lg px-2 text-xs gap-1 text-primary"
+                      >
+                        <CheckCheck className="h-3.5 w-3.5" />
+                        Mark all read
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-border/70">
+                    {inboxItems.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-muted-foreground">
+                        <Bell className="h-6 w-6 mx-auto mb-2 opacity-40" />
+                        <p className="font-medium text-foreground">No alert notifications yet</p>
+                        <p className="mt-1">
+                          Create an active rule in Alerts and daily feed syncs will dispatch new matches here.
+                        </p>
+                      </div>
+                    ) : (
+                      inboxItems.slice(0, 12).map(item => (
+                        <Link
+                          key={item.id}
+                          href={`/opportunities/${item.opportunityId}`}
+                          onClick={() => {
+                            if (!item.isRead) {
+                              if (isAuthenticated) {
+                                markReadMutation.mutate({ id: item.id });
+                              } else {
+                                markDemoNotificationRead(item.id);
+                              }
+                            }
+                            setInboxOpen(false);
+                          }}
+                          className={cn(
+                            "block px-4 py-3 hover:bg-secondary/50 transition-colors",
+                            !item.isRead && "bg-primary/[0.04]"
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                {!item.isRead && (
+                                  <span className="h-2 w-2 rounded-full bg-primary shrink-0" />
+                                )}
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-primary truncate">
+                                  {item.alertName}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-xs font-semibold text-foreground line-clamp-1">
+                                {item.opportunity.title}
+                              </p>
+                              <p className="text-[11px] text-muted-foreground truncate">
+                                {item.opportunity.company} · {item.opportunity.location}
+                              </p>
+                            </div>
+                            <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                              {item.matchScore}%
+                            </span>
+                          </div>
+                          <div className="mt-1 text-[10px] text-muted-foreground">
+                            {formatDistanceToNow(new Date(item.createdAt), {
+                              addSuffix: true,
+                            })}
+                          </div>
+                        </Link>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="border-t border-border px-4 py-2.5 bg-secondary/30 flex items-center justify-between text-xs">
+                    <Link
+                      href="/alerts"
+                      onClick={() => setInboxOpen(false)}
+                      className="font-medium text-primary hover:underline"
+                    >
+                      Manage Watchlist Rules →
+                    </Link>
+                    <span className="text-[10px] font-mono-tabular text-muted-foreground">
+                      Daily 08:00 UTC
+                    </span>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            )}
+
             {toggleTheme && (
               <Button
                 type="button"
@@ -166,15 +416,35 @@ export function AppShell({ children }: AppShellProps) {
                 </Button>
               </div>
             ) : (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => startLogin()}
-                className="h-9 rounded-full px-3.5 text-xs font-semibold gap-1.5 shadow-xs"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>Sign In</span>
-              </Button>
+              <div className="flex items-center gap-1.5">
+                {!isDemoMode && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      enableDemoMode();
+                      toast.success(
+                        "Recruiter Demo Mode activated — explore Tracker, Alerts, Analytics & AI Gap Analyzer!"
+                      );
+                    }}
+                    className="h-9 rounded-full px-3 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Try Demo</span>
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => startLogin()}
+                  className="h-9 rounded-full px-3.5 text-xs font-semibold gap-1.5 shadow-xs"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span className="hidden xs:inline">Sign In</span>
+                  <span className="xs:hidden">Sign In</span>
+                </Button>
+              </div>
             )}
           </div>
         </div>
@@ -206,6 +476,11 @@ export function AppShell({ children }: AppShellProps) {
                   {item.href === "/tracker" && trackedCount > 0 && (
                     <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-mono-tabular font-bold text-primary-foreground">
                       {trackedCount > 9 ? "9+" : trackedCount}
+                    </span>
+                  )}
+                  {item.href === "/alerts" && unreadCount > 0 && (
+                    <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-mono-tabular font-bold text-white">
+                      {unreadCount > 9 ? "9+" : unreadCount}
                     </span>
                   )}
                 </div>

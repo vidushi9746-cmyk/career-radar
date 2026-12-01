@@ -1,5 +1,7 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { startLogin } from "@/const";
+import { useDemoMode } from "@/contexts/DemoModeContext";
+import { useGuestSkills } from "@/hooks/useGuestSkills";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
 import {
@@ -26,6 +28,7 @@ import { toast } from "sonner";
 import { Streamdown } from "streamdown";
 import { Link } from "wouter";
 import { CompanyAvatar } from "./CompanyAvatar";
+import { AiRoleFitCard } from "./AiRoleFitCard";
 import { MatchBadge } from "./MatchBadge";
 import { getDeadlineBadge, type OpportunityItem } from "./OpportunityCard";
 import { Button } from "./ui/button";
@@ -52,14 +55,40 @@ export function OpportunityDetailDrawer({
   hasActiveProfile,
 }: OpportunityDetailDrawerProps) {
   const { isAuthenticated } = useAuth();
+  const {
+    isDemoMode,
+    demoProfile,
+    demoApplications,
+    enableDemoMode,
+    saveDemoApplication,
+  } = useDemoMode();
+  const { guestSkills } = useGuestSkills();
   const utils = trpc.useUtils();
   const [notes, setNotes] = useState("");
   const [nextStep, setNextStep] = useState("");
 
+  const isDemoActive = !isAuthenticated && isDemoMode;
+  const demoApp =
+    isDemoActive && opportunity
+      ? demoApplications.find(a => a.opportunityId === opportunity.id) ?? null
+      : null;
+
   useEffect(() => {
-    setNotes(opportunity?.application?.notes ?? "");
-    setNextStep(opportunity?.application?.nextStep ?? "");
-  }, [opportunity?.id, opportunity?.application?.notes, opportunity?.application?.nextStep]);
+    if (isDemoActive) {
+      setNotes(demoApp?.notes ?? "");
+      setNextStep(demoApp?.nextStep ?? "");
+    } else {
+      setNotes(opportunity?.application?.notes ?? "");
+      setNextStep(opportunity?.application?.nextStep ?? "");
+    }
+  }, [
+    isDemoActive,
+    demoApp?.notes,
+    demoApp?.nextStep,
+    opportunity?.id,
+    opportunity?.application?.notes,
+    opportunity?.application?.nextStep,
+  ]);
 
   const saveApp = trpc.applications.save.useMutation({
     onSuccess: () => {
@@ -78,11 +107,23 @@ export function OpportunityDetailDrawer({
   if (!opportunity) return null;
 
   const deadline = getDeadlineBadge(opportunity.deadlineAt);
-  const currentStage = opportunity.application?.stage ?? null;
+  const currentStage = isDemoActive
+    ? (demoApp?.stage ?? null)
+    : (opportunity.application?.stage ?? null);
 
   const handleStageSelect = (stage: (typeof APPLICATION_STAGES)[number]["value"]) => {
     if (!isAuthenticated) {
-      toast.info("Sign in to save applications and track stages across devices.");
+      if (isDemoMode) {
+        saveDemoApplication({
+          opportunityId: opportunity.id,
+          stage,
+          notes,
+          nextStep,
+        });
+        toast.success(`Demo tracker updated → ${stage.toUpperCase()}`);
+        return;
+      }
+      toast.info("Sign in or activate Try Demo to save applications.");
       startLogin();
       return;
     }
@@ -96,6 +137,16 @@ export function OpportunityDetailDrawer({
 
   const handleSaveNotes = () => {
     if (!isAuthenticated) {
+      if (isDemoMode) {
+        saveDemoApplication({
+          opportunityId: opportunity.id,
+          stage: (currentStage as (typeof APPLICATION_STAGES)[number]["value"]) ?? "saved",
+          notes,
+          nextStep,
+        });
+        toast.success("Demo notes & next step saved");
+        return;
+      }
       startLogin();
       return;
     }
@@ -310,7 +361,7 @@ export function OpportunityDetailDrawer({
                 <BookmarkPlus className="h-4 w-4 text-primary" />
                 Track Application
               </h4>
-              {!isAuthenticated && (
+              {!isAuthenticated && !isDemoActive && (
                 <button
                   type="button"
                   onClick={() => startLogin()}
@@ -318,6 +369,11 @@ export function OpportunityDetailDrawer({
                 >
                   Sign in to persist
                 </button>
+              )}
+              {isDemoActive && (
+                <span className="rounded-full bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                  Demo Mode
+                </span>
               )}
             </div>
 
@@ -343,7 +399,7 @@ export function OpportunityDetailDrawer({
               })}
             </div>
 
-            {isAuthenticated && (
+            {(isAuthenticated || isDemoActive) && (
               <div className="mt-3 space-y-2">
                 <input
                   type="text"
@@ -372,6 +428,39 @@ export function OpportunityDetailDrawer({
               </div>
             )}
           </section>
+
+          {/* AI Role-Fit & Resume Gap Analyzer */}
+          <div className="mt-5">
+            <AiRoleFitCard
+              opportunityId={opportunity.id}
+              compact
+              hasSkills={
+                hasActiveProfile ||
+                (isDemoActive && demoProfile.skills.length > 0) ||
+                guestSkills.length > 0
+              }
+              candidateSkills={
+                isAuthenticated
+                  ? undefined
+                  : isDemoActive
+                    ? demoProfile.skills
+                    : guestSkills
+              }
+              candidateHeadline={isDemoActive ? demoProfile.headline : undefined}
+              targetRoles={isDemoActive ? demoProfile.targetRoles : undefined}
+              preferredWorkModes={
+                isDemoActive ? demoProfile.preferredWorkModes : undefined
+              }
+              onEnableDemo={
+                !isAuthenticated && !isDemoMode
+                  ? () => {
+                      enableDemoMode();
+                      toast.success("Recruiter Demo Mode enabled!");
+                    }
+                  : undefined
+              }
+            />
+          </div>
 
           {/* Full Description */}
           <section className="mt-5">

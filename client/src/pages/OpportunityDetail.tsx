@@ -1,4 +1,5 @@
 import { useAuth } from "@/_core/hooks/useAuth";
+import { AiRoleFitCard } from "@/components/AiRoleFitCard";
 import { AppShell } from "@/components/AppShell";
 import { CompanyAvatar } from "@/components/CompanyAvatar";
 import { MatchBadge } from "@/components/MatchBadge";
@@ -6,6 +7,7 @@ import { getDeadlineBadge } from "@/components/OpportunityCard";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { startLogin } from "@/const";
+import { useDemoMode } from "@/contexts/DemoModeContext";
 import { useGuestSkills } from "@/hooks/useGuestSkills";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
@@ -35,8 +37,18 @@ import { Link, useRoute } from "wouter";
 export default function OpportunityDetail() {
   const [, params] = useRoute("/opportunities/:id");
   const { isAuthenticated, loading: authLoading } = useAuth();
+  const {
+    isDemoMode,
+    demoProfile,
+    demoApplications,
+    enableDemoMode,
+    saveDemoApplication,
+  } = useDemoMode();
   const { guestSkills } = useGuestSkills();
   const utils = trpc.useUtils();
+
+  const isDemoActive = !isAuthenticated && isDemoMode;
+  const activeGuestSkills = isDemoActive ? demoProfile.skills : guestSkills;
 
   const numericId = Number(params?.id);
   const validId = Number.isInteger(numericId) && numericId > 0;
@@ -44,21 +56,29 @@ export default function OpportunityDetail() {
   const query = trpc.opportunities.byId.useQuery(
     {
       id: validId ? numericId : 1,
-      guestSkills: !isAuthenticated ? guestSkills.slice(0, 40) : undefined,
+      guestSkills: !isAuthenticated ? activeGuestSkills.slice(0, 40) : undefined,
     },
     { enabled: validId, retry: false }
   );
 
   const [notes, setNotes] = useState("");
   const [nextStep, setNextStep] = useState("");
+  const demoApp = isDemoActive
+    ? demoApplications.find(a => a.opportunityId === numericId) ?? null
+    : null;
 
   useEffect(() => {
     if (query.data) {
-      setNotes(query.data.application?.notes ?? "");
-      setNextStep(query.data.application?.nextStep ?? "");
+      if (isDemoActive) {
+        setNotes(demoApp?.notes ?? "");
+        setNextStep(demoApp?.nextStep ?? "");
+      } else {
+        setNotes(query.data.application?.notes ?? "");
+        setNextStep(query.data.application?.nextStep ?? "");
+      }
       document.title = `${query.data.title} at ${query.data.company} — RolePulse`;
     }
-  }, [query.data]);
+  }, [query.data, isDemoActive, demoApp?.notes, demoApp?.nextStep]);
 
   const saveApp = trpc.applications.save.useMutation({
     onSuccess: () => {
@@ -111,8 +131,10 @@ export default function OpportunityDetail() {
   if (!opp) return <NotFound />;
 
   const deadline = getDeadlineBadge(opp.deadlineAt);
-  const currentStage = opp.application?.stage ?? null;
-  const hasSkills = Boolean(opp.hasActiveProfile);
+  const currentStage = isDemoActive
+    ? (demoApp?.stage ?? null)
+    : (opp.application?.stage ?? null);
+  const hasSkills = Boolean(opp.hasActiveProfile) || activeGuestSkills.length > 0;
 
   return (
     <AppShell>
@@ -245,7 +267,7 @@ export default function OpportunityDetail() {
                 <h2 className="font-display text-sm font-semibold">
                   Application Pipeline
                 </h2>
-                {!isAuthenticated && (
+                {!isAuthenticated && !isDemoActive && (
                   <button
                     type="button"
                     onClick={() => startLogin()}
@@ -253,6 +275,11 @@ export default function OpportunityDetail() {
                   >
                     Sign in to track
                   </button>
+                )}
+                {isDemoActive && (
+                  <span className="rounded-full bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                    Demo Mode
+                  </span>
                 )}
               </div>
               <div className="mt-3 grid grid-cols-3 gap-1.5">
@@ -265,6 +292,16 @@ export default function OpportunityDetail() {
                       disabled={saveApp.isPending}
                       onClick={() => {
                         if (!isAuthenticated) {
+                          if (isDemoMode) {
+                            saveDemoApplication({
+                              opportunityId: opp.id,
+                              stage: stage.value,
+                              notes,
+                              nextStep,
+                            });
+                            toast.success(`Demo tracker updated → ${stage.shortLabel}`);
+                            return;
+                          }
                           startLogin();
                           return;
                         }
@@ -287,7 +324,7 @@ export default function OpportunityDetail() {
                   );
                 })}
               </div>
-              {isAuthenticated && (
+              {(isAuthenticated || isDemoActive) && (
                 <div className="mt-3 space-y-2">
                   <input
                     type="text"
@@ -308,7 +345,19 @@ export default function OpportunityDetail() {
                     size="sm"
                     variant="secondary"
                     disabled={saveApp.isPending}
-                    onClick={() =>
+                    onClick={() => {
+                      if (!isAuthenticated && isDemoMode) {
+                        saveDemoApplication({
+                          opportunityId: opp.id,
+                          stage:
+                            (currentStage as (typeof APPLICATION_STAGES)[number]["value"]) ??
+                            "saved",
+                          notes,
+                          nextStep,
+                        });
+                        toast.success("Demo notes saved");
+                        return;
+                      }
                       saveApp.mutate({
                         opportunityId: opp.id,
                         stage:
@@ -316,8 +365,8 @@ export default function OpportunityDetail() {
                           "saved",
                         notes,
                         nextStep,
-                      })
-                    }
+                      });
+                    }}
                     className="w-full rounded-lg text-xs"
                   >
                     Save Tracker Notes
@@ -325,6 +374,30 @@ export default function OpportunityDetail() {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* AI Role-Fit & Resume Gap Analyzer */}
+          <div className="mt-6">
+            <AiRoleFitCard
+              opportunityId={opp.id}
+              hasSkills={hasSkills}
+              candidateSkills={
+                isAuthenticated ? undefined : activeGuestSkills
+              }
+              candidateHeadline={isDemoActive ? demoProfile.headline : undefined}
+              targetRoles={isDemoActive ? demoProfile.targetRoles : undefined}
+              preferredWorkModes={
+                isDemoActive ? demoProfile.preferredWorkModes : undefined
+              }
+              onEnableDemo={
+                !isAuthenticated && !isDemoMode
+                  ? () => {
+                      enableDemoMode();
+                      toast.success("Recruiter Demo Mode enabled!");
+                    }
+                  : undefined
+              }
+            />
           </div>
 
           <div className="mt-7 pt-6 border-t border-border">

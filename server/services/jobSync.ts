@@ -6,6 +6,11 @@ import {
   upsertOpportunitiesBatch,
   countOpportunities,
 } from "../db";
+import {
+  fetchGreenhouseOpportunities,
+  fetchLeverOpportunities,
+} from "./atsAdapters";
+import { runAlertFanout } from "./alertFanout";
 
 export interface SourceSyncReport {
   source: string;
@@ -20,6 +25,7 @@ export interface FullSyncResult {
   totalFetched: number;
   totalInserted: number;
   totalDeduped: number;
+  newNotifications: number;
   reports: SourceSyncReport[];
   syncedAt: string;
 }
@@ -566,6 +572,8 @@ export async function runMultiSourceSync(includeLiveApis = true): Promise<FullSy
       { name: "remotive", fn: fetchRemotiveOpportunities },
       { name: "arbeitnow", fn: fetchArbeitnowOpportunities },
       { name: "jobicy", fn: fetchJobicyOpportunities },
+      { name: "greenhouse", fn: fetchGreenhouseOpportunities },
+      { name: "lever", fn: fetchLeverOpportunities },
     ];
 
     const settled = await Promise.all(
@@ -608,10 +616,19 @@ export async function runMultiSourceSync(includeLiveApis = true): Promise<FullSy
   const totalInserted = reports.reduce((sum, r) => sum + r.insertedCount, 0);
   const totalDeduped = reports.reduce((sum, r) => sum + r.dedupedCount, 0);
 
+  let newNotifications = 0;
+  try {
+    const fanout = await runAlertFanout();
+    newNotifications = fanout.newNotifications;
+  } catch (err) {
+    console.warn("[RolePulse Sync] Alert fan-out error:", err);
+  }
+
   return {
     totalFetched,
     totalInserted,
     totalDeduped,
+    newNotifications,
     reports,
     syncedAt: new Date().toISOString(),
   };

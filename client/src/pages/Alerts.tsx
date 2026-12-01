@@ -25,6 +25,7 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { startLogin } from "@/const";
+import { useDemoMode } from "@/contexts/DemoModeContext";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
 import {
@@ -35,6 +36,7 @@ import {
   WORK_MODES,
   formatRoleTypeLabel,
   formatWorkModeLabel,
+  matchesAlertRule,
 } from "@shared/matching";
 import {
   Bell,
@@ -73,7 +75,20 @@ const EMPTY_FORM: AlertFormState = {
 
 export default function Alerts() {
   const { isAuthenticated, loading } = useAuth();
+  const {
+    isDemoMode,
+    demoProfile,
+    demoApplications,
+    demoAlerts,
+    enableDemoMode,
+    saveDemoApplication,
+    createDemoAlert,
+    updateDemoAlert,
+    toggleDemoAlert,
+    removeDemoAlert,
+  } = useDemoMode();
   const utils = trpc.useUtils();
+  const isDemoActive = !isAuthenticated && isDemoMode;
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState<AlertFormState>(EMPTY_FORM);
@@ -86,12 +101,21 @@ export default function Alerts() {
     enabled: isAuthenticated,
   });
 
+  const demoCatalogQuery = trpc.opportunities.list.useQuery(
+    {
+      sortBy: "newest",
+      guestSkills: demoProfile.skills.slice(0, 40),
+    },
+    { enabled: isDemoActive, staleTime: 30_000 }
+  );
+
   const createAlert = trpc.alerts.create.useMutation({
     onSuccess: () => {
       utils.alerts.list.invalidate();
+      utils.notifications.list.invalidate();
       setDialogOpen(false);
       setForm(EMPTY_FORM);
-      toast.success("Job alert rule created");
+      toast.success("Job alert rule created & inbox checked");
     },
     onError: err => toast.error(err.message),
   });
@@ -99,6 +123,7 @@ export default function Alerts() {
   const updateAlert = trpc.alerts.update.useMutation({
     onSuccess: () => {
       utils.alerts.list.invalidate();
+      utils.notifications.list.invalidate();
       setDialogOpen(false);
       setForm(EMPTY_FORM);
       toast.success("Alert rule updated");
@@ -129,9 +154,99 @@ export default function Alerts() {
     },
   });
 
-  const rules = alertsQuery.data?.rules ?? [];
-  const combinedFeed = alertsQuery.data?.combinedFeed ?? [];
-  const hasActiveProfile = Boolean(alertsQuery.data?.hasActiveProfile);
+  const demoComputed = useMemo(() => {
+    if (!isDemoActive) return null;
+    const demoAppMap = new Map(demoApplications.map(a => [a.opportunityId, a]));
+    const opps = ((demoCatalogQuery.data?.items ?? []) as OpportunityItem[]).map(
+      opp => {
+        const demoApp = demoAppMap.get(opp.id);
+        if (!demoApp) return opp;
+        return {
+          ...opp,
+          application: {
+            id: demoApp.id,
+            stage: demoApp.stage,
+            notes: demoApp.notes,
+            nextStep: demoApp.nextStep,
+            appliedAt: demoApp.appliedAt ? new Date(demoApp.appliedAt) : null,
+            customDeadlineAt: demoApp.customDeadlineAt
+              ? new Date(demoApp.customDeadlineAt)
+              : null,
+            updatedAt: new Date(demoApp.updatedAt),
+          },
+        };
+      }
+    );
+
+    const rulesWithMatches = demoAlerts.map(rule => {
+      const matches = opps.filter(opp =>
+        matchesAlertRule(
+          {
+            keywords: rule.keywords,
+            roleType: rule.roleType,
+            category: rule.category,
+            workMode: rule.workMode,
+            experienceLevel: rule.experienceLevel,
+            skills: rule.skills,
+            minMatchScore: rule.minMatchScore,
+          },
+          {
+            title: opp.title,
+            company: opp.company,
+            summary: opp.summary,
+            location: opp.location,
+            roleType: opp.roleType,
+            category: opp.category,
+            workMode: opp.workMode,
+            experienceLevel: opp.experienceLevel,
+            skills: opp.skills,
+            matchScore: opp.match.score,
+          }
+        )
+      );
+      return {
+        ...rule,
+        matchedCount: matches.length,
+        matchedOpportunityIds: matches.map(m => m.id),
+      };
+    });
+
+    const matchedMap = new Map<
+      number,
+      { opportunity: OpportunityItem; matchedRuleNames: string[] }
+    >();
+    for (const rule of rulesWithMatches) {
+      if (!rule.isActive) continue;
+      for (const oppId of rule.matchedOpportunityIds) {
+        const opp = opps.find(o => o.id === oppId);
+        if (!opp) continue;
+        const existing = matchedMap.get(oppId);
+        if (existing) {
+          existing.matchedRuleNames.push(rule.name);
+        } else {
+          matchedMap.set(oppId, {
+            opportunity: opp,
+            matchedRuleNames: [rule.name],
+          });
+        }
+      }
+    }
+    return {
+      rules: rulesWithMatches,
+      combinedFeed: Array.from(matchedMap.values()),
+      hasActiveProfile: demoProfile.skills.length > 0,
+    };
+  }, [isDemoActive, demoCatalogQuery.data?.items, demoApplications, demoAlerts, demoProfile.skills.length]);
+
+  const rules = isDemoActive
+    ? (demoComputed?.rules ?? [])
+    : (alertsQuery.data?.rules ?? []);
+  const combinedFeed = isDemoActive
+    ? (demoComputed?.combinedFeed ?? [])
+    : (alertsQuery.data?.combinedFeed ?? []);
+  const hasActiveProfile = isDemoActive
+    ? Boolean(demoComputed?.hasActiveProfile)
+    : Boolean(alertsQuery.data?.hasActiveProfile);
 
   const selectedOpp = useMemo(
     () =>
@@ -173,29 +288,32 @@ export default function Alerts() {
       toast.error("Please give your alert rule a name (at least 2 characters).");
       return;
     }
+    const payload = {
+      name: form.name.trim(),
+      keywords: form.keywords.trim(),
+      roleType: form.roleType,
+      category: form.category,
+      workMode: form.workMode,
+      experienceLevel: form.experienceLevel,
+      skills: form.skills,
+      minMatchScore: form.minMatchScore,
+    };
+    if (isDemoActive) {
+      if (form.id) {
+        updateDemoAlert(form.id, payload);
+        toast.success("Demo alert rule updated");
+      } else {
+        createDemoAlert(payload);
+        toast.success("Demo alert rule created");
+      }
+      setDialogOpen(false);
+      setForm(EMPTY_FORM);
+      return;
+    }
     if (form.id) {
-      updateAlert.mutate({
-        id: form.id,
-        name: form.name.trim(),
-        keywords: form.keywords.trim(),
-        roleType: form.roleType,
-        category: form.category,
-        workMode: form.workMode,
-        experienceLevel: form.experienceLevel,
-        skills: form.skills,
-        minMatchScore: form.minMatchScore,
-      });
+      updateAlert.mutate({ id: form.id, ...payload });
     } else {
-      createAlert.mutate({
-        name: form.name.trim(),
-        keywords: form.keywords.trim(),
-        roleType: form.roleType,
-        category: form.category,
-        workMode: form.workMode,
-        experienceLevel: form.experienceLevel,
-        skills: form.skills,
-        minMatchScore: form.minMatchScore,
-      });
+      createAlert.mutate(payload);
     }
   };
 
@@ -224,7 +342,7 @@ export default function Alerts() {
               monitor newly matched openings in one focused feed.
             </p>
           </div>
-          {isAuthenticated && (
+          {(isAuthenticated || isDemoActive) && (
             <Button
               type="button"
               onClick={openNewDialog}
@@ -240,7 +358,7 @@ export default function Alerts() {
           <div className="py-16 flex justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-primary" />
           </div>
-        ) : !isAuthenticated ? (
+        ) : !isAuthenticated && !isDemoActive ? (
           <div className="mt-8 rounded-2xl border border-border bg-card p-8 sm:p-12 text-center max-w-xl mx-auto">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-primary">
               <Bell className="h-6 w-6" />
@@ -253,21 +371,35 @@ export default function Alerts() {
               &ldquo;Entry-Level Python &amp; AI Roles&rdquo; and instantly see every matching
               opening as feeds refresh.
             </p>
-            <Button
-              type="button"
-              onClick={() => startLogin()}
-              className="mt-5 rounded-xl h-10 px-5 gap-2 font-semibold"
-            >
-              <LogIn className="h-4 w-4" />
-              Sign In to Manage Alerts
-            </Button>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <Button
+                type="button"
+                onClick={() => {
+                  enableDemoMode();
+                  toast.success("Loaded 2 active demo watchlist rules!");
+                }}
+                className="rounded-xl h-10 px-5 gap-2 font-semibold"
+              >
+                <Sparkles className="h-4 w-4" />
+                Try Interactive Demo
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => startLogin()}
+                className="rounded-xl h-10 px-5 gap-2 font-semibold"
+              >
+                <LogIn className="h-4 w-4" />
+                Sign In
+              </Button>
+            </div>
           </div>
-        ) : alertsQuery.isLoading ? (
+        ) : (isAuthenticated ? alertsQuery.isLoading : demoCatalogQuery.isLoading) ? (
           <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-4 h-64 rounded-2xl border border-border bg-card animate-pulse" />
             <div className="lg:col-span-8 h-64 rounded-2xl border border-border bg-card animate-pulse" />
           </div>
-        ) : alertsQuery.isError ? (
+        ) : isAuthenticated && alertsQuery.isError ? (
           <div className="mt-8 rounded-2xl border border-destructive/30 bg-card p-8 text-center max-w-xl mx-auto">
             <p className="font-display font-semibold">
               Could not load your job alerts
@@ -364,7 +496,9 @@ export default function Alerts() {
                           <Switch
                             checked={rule.isActive}
                             onCheckedChange={checked =>
-                              toggleAlert.mutate({ id: rule.id, isActive: checked })
+                              isDemoActive
+                                ? toggleDemoAlert(rule.id, checked)
+                                : toggleAlert.mutate({ id: rule.id, isActive: checked })
                             }
                             aria-label={`Toggle ${rule.name}`}
                           />
@@ -426,7 +560,15 @@ export default function Alerts() {
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => deleteAlert.mutate({ id: rule.id })}
+                          onClick={() => {
+                            if (isDemoActive) {
+                              removeDemoAlert(rule.id);
+                              setSelectedRuleId("all");
+                              toast.success("Demo alert rule deleted");
+                            } else {
+                              deleteAlert.mutate({ id: rule.id });
+                            }
+                          }}
                           className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive gap-1"
                         >
                           <Trash2 className="h-3 w-3" />
@@ -476,6 +618,12 @@ export default function Alerts() {
                           if (item.application) {
                             setSelectedOppId(item.id);
                             setDrawerOpen(true);
+                          } else if (isDemoActive) {
+                            saveDemoApplication({
+                              opportunityId: item.id,
+                              stage: "saved",
+                            });
+                            toast.success("Saved to Demo Application Tracker");
                           } else {
                             quickSave.mutate({
                               opportunityId: item.id,

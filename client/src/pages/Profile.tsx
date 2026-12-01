@@ -3,6 +3,7 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { startLogin } from "@/const";
+import { useDemoMode } from "@/contexts/DemoModeContext";
 import { useGuestSkills } from "@/hooks/useGuestSkills";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
@@ -16,21 +17,30 @@ import { formatDistanceToNow } from "date-fns";
 import {
   Check,
   Database,
+  FileText,
+  FileUp,
   Loader2,
   LogIn,
   Plus,
   Save,
   Smartphone,
   Sparkles,
+  Wand2,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { Textarea } from "@/components/ui/textarea";
 
 export default function Profile() {
   const { user, isAuthenticated, loading } = useAuth();
+  const { isDemoMode, demoProfile, updateDemoProfile, enableDemoMode } =
+    useDemoMode();
   const { guestSkills, setGuestSkills } = useGuestSkills();
   const utils = trpc.useUtils();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const isDemoActive = !isAuthenticated && isDemoMode;
 
   const profileQuery = trpc.profile.get.useQuery(undefined, {
     enabled: isAuthenticated,
@@ -45,6 +55,9 @@ export default function Profile() {
   const [preferredLocation, setPreferredLocation] = useState("");
   const [skills, setSkills] = useState<string[]>(guestSkills);
   const [customSkill, setCustomSkill] = useState("");
+  const [showPasteResume, setShowPasteResume] = useState(false);
+  const [pastedResume, setPastedResume] = useState("");
+  const [lastParseSummary, setLastParseSummary] = useState<string | null>(null);
   const [targetRoles, setTargetRoles] = useState<string[]>([
     "Software Engineering",
   ]);
@@ -83,10 +96,21 @@ export default function Profile() {
           ? profileQuery.data.preferredWorkModes
           : ["remote", "hybrid"]
       );
+    } else if (isDemoActive) {
+      setHeadline(demoProfile.headline);
+      setUniversity(demoProfile.university);
+      setGraduationYear(
+        demoProfile.graduationYear ? String(demoProfile.graduationYear) : ""
+      );
+      setPreferredLocation(demoProfile.preferredLocation);
+      setSkills(demoProfile.skills);
+      setTargetRoles(demoProfile.targetRoles);
+      setPreferredRoleTypes(demoProfile.preferredRoleTypes);
+      setPreferredWorkModes(demoProfile.preferredWorkModes);
     } else if (!isAuthenticated) {
       setSkills(guestSkills);
     }
-  }, [isAuthenticated, profileQuery.data, guestSkills]);
+  }, [isAuthenticated, isDemoActive, demoProfile, profileQuery.data, guestSkills]);
 
   const saveProfile = trpc.profile.upsert.useMutation({
     onSuccess: saved => {
@@ -99,6 +123,83 @@ export default function Profile() {
     },
     onError: err => toast.error(err.message || "Failed to save profile"),
   });
+
+  const parseResumeMutation = trpc.ai.parseResume.useMutation({
+    onSuccess: parsed => {
+      const mergedSkills = Array.from(
+        new Map(
+          [...parsed.skills, ...skills]
+            .slice(0, 40)
+            .map(s => [s.toLowerCase(), s])
+        ).values()
+      );
+      const nextHeadline = parsed.headline || headline;
+      const nextUni = parsed.university || university;
+      const nextGrad = parsed.graduationYear
+        ? String(parsed.graduationYear)
+        : graduationYear;
+      const nextLoc = parsed.preferredLocation || preferredLocation;
+      const nextRoles =
+        parsed.targetRoles.length > 0 ? parsed.targetRoles : targetRoles;
+
+      setHeadline(nextHeadline);
+      setUniversity(nextUni);
+      setGraduationYear(nextGrad);
+      setPreferredLocation(nextLoc);
+      setSkills(mergedSkills);
+      setTargetRoles(nextRoles);
+      setGuestSkills(mergedSkills);
+
+      if (isDemoActive) {
+        updateDemoProfile({
+          headline: nextHeadline,
+          university: nextUni,
+          graduationYear: parsed.graduationYear ?? demoProfile.graduationYear,
+          preferredLocation: nextLoc,
+          skills: mergedSkills,
+          targetRoles: nextRoles,
+          preferredRoleTypes,
+          preferredWorkModes,
+        });
+      }
+
+      setLastParseSummary(
+        `Extracted ${parsed.skills.length} skills & profile fields (${parsed.extractedCharCount.toLocaleString()} chars analyzed${parsed.usedAi ? " via AI" : ""}). Review and click Save.`
+      );
+      toast.success(
+        `Resume parsed! Auto-filled ${parsed.skills.length} skills into your profile.`
+      );
+    },
+    onError: err => {
+      toast.error(err.message || "Could not parse resume");
+    },
+  });
+
+  const handleResumeFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      toast.error("Please upload a PDF resume (.pdf) or use Paste Resume Text.");
+      return;
+    }
+    if (file.size > 4.5 * 1024 * 1024) {
+      toast.error("Resume PDF must be smaller than 4.5 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const base64 = result.includes(",") ? result.split(",")[1] : result;
+      if (!base64) {
+        toast.error("Could not read PDF bytes.");
+        return;
+      }
+      parseResumeMutation.mutate({ pdfBase64: base64 });
+    };
+    reader.onerror = () => toast.error("Failed to read selected file.");
+    reader.readAsDataURL(file);
+  };
 
   const toggleItem = (
     list: string[],
@@ -138,17 +239,32 @@ export default function Profile() {
   };
 
   const handleSave = () => {
-    if (!isAuthenticated) {
-      setGuestSkills(skills);
-      toast.success("Skills updated locally! Sign in to sync across devices.");
-      return;
-    }
     const parsedYear = graduationYear.trim() ? Number(graduationYear) : null;
     if (
       parsedYear !== null &&
       (!Number.isInteger(parsedYear) || parsedYear < 2000 || parsedYear > 2035)
     ) {
       toast.error("Graduation year must be between 2000 and 2035.");
+      return;
+    }
+    if (!isAuthenticated) {
+      if (isDemoMode) {
+        updateDemoProfile({
+          headline,
+          university,
+          graduationYear: parsedYear,
+          preferredLocation,
+          skills,
+          targetRoles,
+          preferredRoleTypes,
+          preferredWorkModes,
+        });
+        setGuestSkills(skills);
+        toast.success("Demo profile updated — match scores refreshed across all listings!");
+        return;
+      }
+      setGuestSkills(skills);
+      toast.success("Skills updated locally! Sign in to sync across devices.");
       return;
     }
 
@@ -188,33 +304,153 @@ export default function Profile() {
             ) : (
               <Save className="h-4 w-4" />
             )}
-            <span>{isAuthenticated ? "Save Profile" : "Apply Skills Locally"}</span>
+            <span>
+              {isAuthenticated
+                ? "Save Profile"
+                : isDemoActive
+                  ? "Save Demo Profile"
+                  : "Apply Skills Locally"}
+            </span>
           </Button>
         </div>
 
         {/* Auth Persistence Notice */}
-        {!loading && !isAuthenticated && (
+        {!loading && !isAuthenticated && !isDemoActive && (
           <div className="mt-5 rounded-2xl border border-primary/25 bg-accent/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs sm:text-sm text-accent-foreground">
               <span className="font-semibold">Guest preview mode:</span> Your selected
               skills already score every role live in this browser. Sign in to persist
               your profile, alerts, and application board across phone and desktop.
             </div>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => startLogin()}
-              className="rounded-xl gap-1.5 shrink-0"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              Sign In
-            </Button>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  enableDemoMode();
+                  toast.success("Recruiter Demo profile loaded!");
+                }}
+                className="rounded-xl gap-1.5"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Load Demo Profile
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => startLogin()}
+                className="rounded-xl gap-1.5"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                Sign In
+              </Button>
+            </div>
           </div>
         )}
 
         <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Form Column */}
           <div className="lg:col-span-8 space-y-5">
+            {/* Resume PDF Upload & AI Auto-Fill */}
+            <section className="rounded-2xl border border-primary/25 bg-gradient-to-br from-card via-card to-accent/35 p-5 space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                    <FileUp className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h2 className="font-display text-base font-semibold flex items-center gap-1.5">
+                      Resume PDF Auto-Fill
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-mono-tabular font-semibold uppercase text-primary">
+                        AI Powered
+                      </span>
+                    </h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Upload your PDF resume (or paste text) to automatically extract
+                      skills, headline, university, and target roles.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={handleResumeFileChange}
+                    className="hidden"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={parseResumeMutation.isPending}
+                    className="rounded-xl gap-1.5 font-semibold"
+                  >
+                    {parseResumeMutation.isPending ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Parsing...
+                      </>
+                    ) : (
+                      <>
+                        <FileUp className="h-3.5 w-3.5" />
+                        Upload PDF
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowPasteResume(prev => !prev)}
+                    className="rounded-xl gap-1.5 text-xs"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    {showPasteResume ? "Hide Text" : "Paste Text"}
+                  </Button>
+                </div>
+              </div>
+
+              {showPasteResume && (
+                <div className="space-y-2 pt-1">
+                  <Textarea
+                    value={pastedResume}
+                    onChange={e => setPastedResume(e.target.value)}
+                    rows={4}
+                    placeholder="Paste your resume summary, projects, education, and skills here..."
+                    className="rounded-xl text-xs bg-background"
+                  />
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={
+                        parseResumeMutation.isPending ||
+                        pastedResume.trim().length < 20
+                      }
+                      onClick={() =>
+                        parseResumeMutation.mutate({ resumeText: pastedResume })
+                      }
+                      className="rounded-lg gap-1.5 text-xs"
+                    >
+                      <Wand2 className="h-3.5 w-3.5" />
+                      Extract Skills &amp; Profile
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {lastParseSummary && (
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/80 dark:bg-emerald-950/40 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+                  <Check className="h-4 w-4 shrink-0" />
+                  <span>{lastParseSummary}</span>
+                </div>
+              )}
+            </section>
+
             {/* Personal & Education */}
             <section className="rounded-2xl border border-border bg-card p-5 space-y-4">
               <div className="flex items-center justify-between">

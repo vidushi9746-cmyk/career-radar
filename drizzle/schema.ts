@@ -215,3 +215,38 @@ export const scheduledSyncConfigs = mysqlTable("scheduledSyncConfigs", {
 
 export type ScheduledSyncConfig = typeof scheduledSyncConfigs.$inferSelect;
 export type InsertScheduledSyncConfig = typeof scheduledSyncConfigs.$inferInsert;
+
+/**
+ * Closed-loop watchlist alert notification inbox.
+ * Unique (userId, alertId, opportunityId) enforces idempotent fan-out across retries.
+ */
+export const alertNotifications = mysqlTable(
+  "alertNotifications",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: int("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    alertId: int("alertId")
+      .notNull()
+      .references(() => jobAlerts.id, { onDelete: "cascade" }),
+    opportunityId: int("opportunityId")
+      .notNull()
+      .references(() => opportunities.id, { onDelete: "cascade" }),
+    alertName: varchar("alertName", { length: 120 }).notNull(),
+    matchScore: int("matchScore").default(0).notNull(),
+    isRead: boolean("isRead").default(false).notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  table => [
+    uniqueIndex("alert_notifications_user_alert_opp_uniq").on(
+      table.userId,
+      table.alertId,
+      table.opportunityId
+    ),
+    index("alert_notifications_user_read_idx").on(table.userId, table.isRead),
+  ]
+);
+
+export type AlertNotification = typeof alertNotifications.$inferSelect;
+export type InsertAlertNotification = typeof alertNotifications.$inferInsert;

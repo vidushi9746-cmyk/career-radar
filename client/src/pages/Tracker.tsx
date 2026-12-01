@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { startLogin } from "@/const";
+import { useDemoMode } from "@/contexts/DemoModeContext";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
 import { APPLICATION_STAGES, type ApplicationStage } from "@shared/matching";
@@ -34,6 +35,7 @@ import {
   FileEdit,
   Loader2,
   LogIn,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -61,7 +63,17 @@ interface EditingAppState {
 
 export default function Tracker() {
   const { isAuthenticated, loading } = useAuth();
+  const {
+    isDemoMode,
+    demoProfile,
+    demoApplications,
+    enableDemoMode,
+    updateDemoApplicationStage,
+    updateDemoApplicationDetails,
+    removeDemoApplication,
+  } = useDemoMode();
   const utils = trpc.useUtils();
+  const isDemoActive = !isAuthenticated && isDemoMode;
 
   const [mobileStage, setMobileStage] = useState<string>("all");
   const [editing, setEditing] = useState<EditingAppState | null>(null);
@@ -69,6 +81,11 @@ export default function Tracker() {
   const listQuery = trpc.applications.list.useQuery(undefined, {
     enabled: isAuthenticated,
   });
+
+  const demoCatalogQuery = trpc.opportunities.list.useQuery(
+    { sortBy: "newest", guestSkills: demoProfile.skills.slice(0, 40) },
+    { enabled: isDemoActive, staleTime: 60_000 }
+  );
 
   const updateStage = trpc.applications.updateStage.useMutation({
     onSuccess: () => {
@@ -100,7 +117,33 @@ export default function Tracker() {
     onError: err => toast.error(err.message),
   });
 
-  const apps = listQuery.data ?? [];
+  const demoHydratedApps = useMemo(() => {
+    if (!isDemoActive) return [];
+    const oppMap = new Map(
+      (demoCatalogQuery.data?.items ?? []).map(o => [o.id, o])
+    );
+    return demoApplications
+      .map(app => {
+        const opp = oppMap.get(app.opportunityId);
+        if (!opp) return null;
+        return {
+          id: app.id,
+          stage: app.stage,
+          notes: app.notes,
+          nextStep: app.nextStep,
+          appliedAt: app.appliedAt ? new Date(app.appliedAt) : null,
+          customDeadlineAt: app.customDeadlineAt
+            ? new Date(app.customDeadlineAt)
+            : null,
+          createdAt: new Date(app.createdAt),
+          updatedAt: new Date(app.updatedAt),
+          opportunity: opp,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  }, [isDemoActive, demoApplications, demoCatalogQuery.data?.items]);
+
+  const apps = isDemoActive ? demoHydratedApps : (listQuery.data ?? []);
 
   const groupedByStage = useMemo(() => {
     const map: Record<ApplicationStage, typeof apps> = {
@@ -141,15 +184,45 @@ export default function Tracker() {
 
   const handleSaveEdit = () => {
     if (!editing) return;
+    const customDeadlineIso = editing.customDeadlineDate
+      ? new Date(`${editing.customDeadlineDate}T23:59:00.000Z`).toISOString()
+      : null;
+    if (isDemoActive) {
+      updateDemoApplicationDetails(editing.id, {
+        stage: editing.stage,
+        notes: editing.notes,
+        nextStep: editing.nextStep,
+        customDeadlineAt: customDeadlineIso,
+      });
+      setEditing(null);
+      toast.success("Demo application details saved");
+      return;
+    }
     updateDetails.mutate({
       id: editing.id,
       stage: editing.stage,
       notes: editing.notes,
       nextStep: editing.nextStep,
-      customDeadlineAt: editing.customDeadlineDate
-        ? new Date(`${editing.customDeadlineDate}T23:59:00.000Z`).toISOString()
-        : null,
+      customDeadlineAt: customDeadlineIso,
     });
+  };
+
+  const handleStageChange = (id: number, stage: ApplicationStage) => {
+    if (isDemoActive) {
+      updateDemoApplicationStage(id, stage);
+      toast.success("Demo stage updated");
+      return;
+    }
+    updateStage.mutate({ id, stage });
+  };
+
+  const handleRemove = (id: number) => {
+    if (isDemoActive) {
+      removeDemoApplication(id);
+      toast.success("Removed from Demo tracker");
+      return;
+    }
+    removeApp.mutate({ id });
   };
 
   return (
@@ -177,7 +250,7 @@ export default function Tracker() {
           <div className="py-16 flex justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-primary" />
           </div>
-        ) : !isAuthenticated ? (
+        ) : !isAuthenticated && !isDemoActive ? (
           <div className="mt-8 rounded-2xl border border-border bg-card p-8 sm:p-12 text-center max-w-xl mx-auto">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-primary">
               <Briefcase className="h-6 w-6" />
@@ -190,16 +263,30 @@ export default function Tracker() {
               Online Assessment, Interviewing, and Offer, and access your board on both
               phone and desktop.
             </p>
-            <Button
-              type="button"
-              onClick={() => startLogin()}
-              className="mt-5 rounded-xl h-10 px-5 gap-2 font-semibold"
-            >
-              <LogIn className="h-4 w-4" />
-              Sign In to Track Applications
-            </Button>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <Button
+                type="button"
+                onClick={() => {
+                  enableDemoMode();
+                  toast.success("Loaded 6-stage Interactive Recruiter Demo pipeline!");
+                }}
+                className="rounded-xl h-10 px-5 gap-2 font-semibold"
+              >
+                <Sparkles className="h-4 w-4" />
+                Try Interactive Demo
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => startLogin()}
+                className="rounded-xl h-10 px-5 gap-2 font-semibold"
+              >
+                <LogIn className="h-4 w-4" />
+                Sign In
+              </Button>
+            </div>
           </div>
-        ) : listQuery.isLoading ? (
+        ) : (isAuthenticated ? listQuery.isLoading : demoCatalogQuery.isLoading) ? (
           <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
             {Array.from({ length: 3 }).map((_, idx) => (
               <div
@@ -208,7 +295,7 @@ export default function Tracker() {
               />
             ))}
           </div>
-        ) : listQuery.isError ? (
+        ) : isAuthenticated && listQuery.isError ? (
           <div className="mt-8 rounded-2xl border border-destructive/30 bg-card p-8 text-center max-w-xl mx-auto">
             <h2 className="font-display text-lg font-semibold">
               Could not load your tracked applications
@@ -370,10 +457,7 @@ export default function Tracker() {
                         <Select
                           value={app.stage}
                           onValueChange={val =>
-                            updateStage.mutate({
-                              id: app.id,
-                              stage: val as ApplicationStage,
-                            })
+                            handleStageChange(app.id, val as ApplicationStage)
                           }
                         >
                           <SelectTrigger className="h-9 flex-1 rounded-lg text-xs">
@@ -417,7 +501,7 @@ export default function Tracker() {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          onClick={() => removeApp.mutate({ id: app.id })}
+                          onClick={() => handleRemove(app.id)}
                           className="h-9 w-9 rounded-lg text-muted-foreground hover:text-destructive shrink-0"
                           aria-label="Remove application"
                         >
@@ -518,10 +602,7 @@ export default function Tracker() {
                                 <Select
                                   value={app.stage}
                                   onValueChange={val =>
-                                    updateStage.mutate({
-                                      id: app.id,
-                                      stage: val as ApplicationStage,
-                                    })
+                                    handleStageChange(app.id, val as ApplicationStage)
                                   }
                                 >
                                   <SelectTrigger className="h-7 w-full rounded-md text-[11px]">
@@ -559,7 +640,7 @@ export default function Tracker() {
                                     </a>
                                     <button
                                       type="button"
-                                      onClick={() => removeApp.mutate({ id: app.id })}
+                                      onClick={() => handleRemove(app.id)}
                                       className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                                       title="Remove"
                                     >

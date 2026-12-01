@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import {
+  alertNotifications,
   applications,
   candidateProfiles,
   jobAlerts,
@@ -9,8 +10,10 @@ import {
   scheduledSyncConfigs,
   syncLogs,
   users,
+  type AlertNotification,
   type Application,
   type CandidateProfile,
+  type InsertAlertNotification,
   type InsertJobAlert,
   type InsertOpportunity,
   type InsertScheduledSyncConfig,
@@ -689,4 +692,105 @@ export async function recordScheduledSyncRun(
       updatedAt: new Date(),
     })
     .where(eq(scheduledSyncConfigs.taskUid, taskUid));
+}
+
+// ---------------------------------------------------------------------------
+// Alert Notifications (Closed-Loop Watchlist Fan-Out)
+// ---------------------------------------------------------------------------
+
+export async function listAllActiveAlerts(): Promise<JobAlert[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(jobAlerts).where(eq(jobAlerts.isActive, true));
+}
+
+export async function listProfilesByUserIds(
+  userIds: number[]
+): Promise<Map<number, CandidateProfile>> {
+  const result = new Map<number, CandidateProfile>();
+  if (userIds.length === 0) return result;
+  const db = await getDb();
+  if (!db) return result;
+  const rows = await db
+    .select()
+    .from(candidateProfiles)
+    .where(inArray(candidateProfiles.userId, userIds));
+  for (const row of rows) {
+    result.set(row.userId, row);
+  }
+  return result;
+}
+
+export async function insertAlertNotificationsIdempotent(
+  rows: InsertAlertNotification[]
+): Promise<number> {
+  if (rows.length === 0) return 0;
+  const db = await getDb();
+  if (!db) return 0;
+
+  let inserted = 0;
+  for (const row of rows) {
+    const [res] = await db.insert(alertNotifications).ignore().values(row);
+    if (
+      res &&
+      typeof (res as { affectedRows?: number }).affectedRows === "number"
+    ) {
+      inserted += (res as { affectedRows: number }).affectedRows;
+    }
+  }
+  return inserted;
+}
+
+export async function listUserNotifications(
+  userId: number,
+  limit = 30
+): Promise<Array<{ notification: AlertNotification; opportunity: Opportunity }>> {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select({
+      notification: alertNotifications,
+      opportunity: opportunities,
+    })
+    .from(alertNotifications)
+    .innerJoin(
+      opportunities,
+      eq(alertNotifications.opportunityId, opportunities.id)
+    )
+    .where(eq(alertNotifications.userId, userId))
+    .orderBy(desc(alertNotifications.createdAt))
+    .limit(limit);
+}
+
+export async function markNotificationRead(
+  userId: number,
+  notificationId: number
+): Promise<boolean> {
+  const db = await getDb();
+  if (!db) return false;
+  await db
+    .update(alertNotifications)
+    .set({ isRead: true })
+    .where(
+      and(
+        eq(alertNotifications.id, notificationId),
+        eq(alertNotifications.userId, userId)
+      )
+    );
+  return true;
+}
+
+export async function markAllNotificationsRead(userId: number): Promise<boolean> {
+  const db = await getDb();
+  if (!db) return false;
+  await db
+    .update(alertNotifications)
+    .set({ isRead: true })
+    .where(
+      and(
+        eq(alertNotifications.userId, userId),
+        eq(alertNotifications.isRead, false)
+      )
+    );
+  return true;
 }

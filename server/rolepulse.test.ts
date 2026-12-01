@@ -197,4 +197,57 @@ describe("RolePulse scheduled daily sync authentication", () => {
 });
 import { DEFAULT_OG_IMAGE_URL, injectSeoIntoHtml, resolveRouteSeo } from "./services/seo";
 import { verifyHeartbeatRequest } from "./services/scheduledSync";
+import {
+  GREENHOUSE_BOARDS,
+  LEVER_BOARDS,
+  scoreAtsPriority,
+} from "./services/atsAdapters";
+import { analyzeRoleFitGap, parseResumeProfile } from "./services/aiCareer";
 import type { Request } from "express";
+
+describe("RolePulse Greenhouse & Lever ATS adapters", () => {
+  it("configures live company boards and prioritizes internships & early-career engineering roles", () => {
+    expect(GREENHOUSE_BOARDS.length).toBeGreaterThanOrEqual(5);
+    expect(LEVER_BOARDS.length).toBeGreaterThanOrEqual(1);
+
+    const internScore = scoreAtsPriority(
+      "Software Engineering Intern, Summer 2026",
+      "Engineering"
+    );
+    const execScore = scoreAtsPriority("VP of Global Sales", "Sales");
+    expect(internScore).toBeGreaterThan(execScore);
+  });
+});
+
+describe("RolePulse Resume Parser & AI Gap Analyzer", () => {
+  it("extracts skills, graduation year, and headline from resume plain text", async () => {
+    const parsed = await parseResumeProfile({
+      resumeText:
+        "Jane Doe — B.Tech Computer Science Student at IIT Delhi, Class of 2027. Skills: TypeScript, React, Node.js, Python, PostgreSQL, Docker, AWS. Built RolePulse full-stack internship tracker.",
+    });
+    expect(parsed.skills).toEqual(
+      expect.arrayContaining(["TypeScript", "React", "Python", "Docker"])
+    );
+    expect(parsed.graduationYear).toBe(2027);
+    expect(parsed.extractedCharCount).toBeGreaterThan(50);
+  }, 20_000);
+
+  it("returns structured role-fit gap report with tailored bullets and missing keywords", async () => {
+    const report = await analyzeRoleFitGap({
+      title: "Backend Engineering Intern",
+      company: "Stripe",
+      category: "Software Engineering",
+      description:
+        "Build reliable payment APIs with TypeScript, PostgreSQL, Redis, and Kubernetes.",
+      requiredSkills: ["TypeScript", "PostgreSQL", "Redis", "Kubernetes"],
+      candidateSkills: ["TypeScript", "React", "Node.js", "PostgreSQL"],
+      candidateHeadline: "CS Undergrad · Full-Stack",
+      matchScore: 68,
+    });
+    expect(["Strong Match", "Good Fit with Minor Gaps", "Stretch Role"]).toContain(
+      report.fitVerdict
+    );
+    expect(report.tailoredBullets.length).toBeGreaterThanOrEqual(2);
+    expect(report.interviewTopics.length).toBeGreaterThanOrEqual(2);
+  }, 20_000);
+});

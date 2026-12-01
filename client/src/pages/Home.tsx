@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { startLogin } from "@/const";
+import { useDemoMode } from "@/contexts/DemoModeContext";
 import { useGuestSkills } from "@/hooks/useGuestSkills";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
@@ -318,8 +319,18 @@ function FilterControls({
 
 export default function Home() {
   const { isAuthenticated } = useAuth();
+  const {
+    isDemoMode,
+    demoProfile,
+    demoApplications,
+    enableDemoMode,
+    saveDemoApplication,
+  } = useDemoMode();
   const { guestSkills } = useGuestSkills();
   const utils = trpc.useUtils();
+
+  const isDemoActive = !isAuthenticated && isDemoMode;
+  const effectiveGuestSkills = isDemoActive ? demoProfile.skills : guestSkills;
 
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [selectedOpportunityId, setSelectedOpportunityId] = useState<number | null>(
@@ -344,7 +355,9 @@ export default function Home() {
       deadlineWindow: filters.deadlineWindow,
       source: filters.source !== "all" ? filters.source : undefined,
       sortBy: filters.sortBy,
-      guestSkills: !isAuthenticated ? guestSkills.slice(0, 40) : undefined,
+      guestSkills: !isAuthenticated
+        ? effectiveGuestSkills.slice(0, 40)
+        : undefined,
     },
     { staleTime: 20_000 }
   );
@@ -354,11 +367,16 @@ export default function Home() {
       utils.opportunities.list.invalidate();
       utils.analytics.summary.invalidate();
       utils.alerts.list.invalidate();
+      utils.notifications.list.invalidate();
       if (data.throttled) {
         toast.info("Live feeds were synced just moments ago.");
       } else {
+        const alertSuffix =
+          data.newNotifications && data.newNotifications > 0
+            ? ` · ${data.newNotifications} new alert match${data.newNotifications === 1 ? "" : "es"}`
+            : "";
         toast.success(
-          `Synced ${data.totalFetched} listings (${data.totalInserted} new, ${data.totalDeduped} deduplicated)`
+          `Synced ${data.totalFetched} listings (${data.totalInserted} new, ${data.totalDeduped} deduped${alertSuffix})`
         );
       }
     },
@@ -399,7 +417,30 @@ export default function Home() {
     return count;
   }, [filters]);
 
-  const items = (listQuery.data?.items ?? []) as OpportunityItem[];
+  const items = useMemo(() => {
+    const raw = (listQuery.data?.items ?? []) as OpportunityItem[];
+    if (!isDemoActive) return raw;
+    const demoMap = new Map(demoApplications.map(a => [a.opportunityId, a]));
+    return raw.map(opp => {
+      const demoApp = demoMap.get(opp.id);
+      if (!demoApp) return opp;
+      return {
+        ...opp,
+        application: {
+          id: demoApp.id,
+          stage: demoApp.stage,
+          notes: demoApp.notes,
+          nextStep: demoApp.nextStep,
+          appliedAt: demoApp.appliedAt ? new Date(demoApp.appliedAt) : null,
+          customDeadlineAt: demoApp.customDeadlineAt
+            ? new Date(demoApp.customDeadlineAt)
+            : null,
+          updatedAt: new Date(demoApp.updatedAt),
+        },
+      };
+    });
+  }, [listQuery.data?.items, isDemoActive, demoApplications]);
+
   const selectedOpportunity = useMemo(
     () => items.find(i => i.id === selectedOpportunityId) ?? null,
     [items, selectedOpportunityId]
@@ -407,7 +448,9 @@ export default function Home() {
 
   const availableSources = useMemo(() => {
     const keys = Object.keys(listQuery.data?.facets.sources ?? {});
-    return keys.length > 0 ? keys : ["curated", "remotive", "arbeitnow", "jobicy"];
+    return keys.length > 0
+      ? keys
+      : ["curated", "greenhouse", "lever", "remotive", "arbeitnow", "jobicy"];
   }, [listQuery.data?.facets.sources]);
 
   const handleOpenDetail = (opp: OpportunityItem) => {
@@ -417,7 +460,16 @@ export default function Home() {
 
   const handleQuickSave = (opp: OpportunityItem) => {
     if (!isAuthenticated) {
-      toast.info("Sign in to bookmark roles and track applications.");
+      if (isDemoMode) {
+        if (opp.application) {
+          handleOpenDetail(opp);
+          return;
+        }
+        saveDemoApplication({ opportunityId: opp.id, stage: "saved" });
+        toast.success("Saved to Demo Application Tracker");
+        return;
+      }
+      toast.info("Sign in or click Try Demo to bookmark roles and track applications.");
       startLogin();
       return;
     }
@@ -489,10 +541,29 @@ export default function Home() {
                 >
                   <Sparkles className="h-4 w-4 text-primary" />
                   <span>
-                    {isAuthenticated ? "Edit Skill Profile" : `Skills (${guestSkills.length})`}
+                    {isAuthenticated
+                      ? "Edit Skill Profile"
+                      : isDemoActive
+                        ? `Demo Skills (${demoProfile.skills.length})`
+                        : `Skills (${guestSkills.length})`}
                   </span>
                 </Button>
               </Link>
+              {!isAuthenticated && !isDemoMode && (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    enableDemoMode();
+                    toast.success(
+                      "Recruiter Demo Mode active — try Tracker, Alerts, Analytics & AI Gap Analyzer!"
+                    );
+                  }}
+                  className="h-10 rounded-xl gap-1.5 text-xs sm:text-sm font-semibold shadow-xs"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>Try Recruiter Demo</span>
+                </Button>
+              )}
             </div>
           </div>
 
