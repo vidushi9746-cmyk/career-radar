@@ -1,0 +1,10 @@
+{
+  "routes": [
+    { "path": "/", "title": "RolePulse — Live Internship & Job Radar" },
+    { "path": "/alerts", "title": "Job Alerts & Watchlist — RolePulse" },
+    { "path": "/tracker", "title": "Application Tracker — RolePulse" },
+    { "path": "/analytics", "title": "Career Analytics — RolePulse" },
+    { "path": "/profile", "title": "Skill Profile & Account — RolePulse" },
+    { "path": "/opportunities/:id", "title": "Opportunity Details — RolePulse" }
+  ]
+}

@@ -1,15 +1,35 @@
-import { eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
-import { InsertUser, users } from "../drizzle/schema";
-import { ENV } from './_core/env';
+import {
+  applications,
+  candidateProfiles,
+  jobAlerts,
+  opportunities,
+  syncLogs,
+  users,
+  type Application,
+  type CandidateProfile,
+  type InsertJobAlert,
+  type InsertOpportunity,
+  type InsertSyncLog,
+  type InsertUser,
+  type JobAlert,
+  type Opportunity,
+  type SyncLog,
+} from "../drizzle/schema";
+import { ENV } from "./_core/env";
 
 // The managed database closes a connection after about 340 seconds without
 // traffic, and TCP keep-alive does not prevent it. Keep this pool when changing
 // the file: it closes idle connections first, so a request after a quiet period
 // does not pick up a connection the server already dropped.
 const IDLE_TIMEOUT_MS = 240_000;
-const CONNECTION_LOST_CODES = new Set(["PROTOCOL_CONNECTION_LOST", "ECONNRESET", "EPIPE"]);
+const CONNECTION_LOST_CODES = new Set([
+  "PROTOCOL_CONNECTION_LOST",
+  "ECONNRESET",
+  "EPIPE",
+]);
 
 function isConnectionLost(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
@@ -17,8 +37,11 @@ function isConnectionLost(error: unknown): boolean {
 }
 
 function isReadStatement(query: unknown): boolean {
-  const sql = typeof query === "string" ? query : (query as { sql?: unknown } | null)?.sql;
-  return typeof sql === "string" && /^\s*(select|show)\b/i.test(sql);
+  const sqlStr =
+    typeof query === "string"
+      ? query
+      : (query as { sql?: unknown } | null)?.sql;
+  return typeof sqlStr === "string" && /^\s*(select|show)\b/i.test(sqlStr);
 }
 
 function createDb(uri: string) {
@@ -50,7 +73,6 @@ function createDb(uri: string) {
 
 let _db: ReturnType<typeof createDb> | null = null;
 
-// Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
@@ -100,8 +122,8 @@ export async function upsertUser(user: InsertUser): Promise<void> {
       values.role = user.role;
       updateSet.role = user.role;
     } else if (user.openId === ENV.ownerOpenId) {
-      values.role = 'admin';
-      updateSet.role = 'admin';
+      values.role = "admin";
+      updateSet.role = "admin";
     }
 
     if (!values.lastSignedIn) {
@@ -128,9 +150,469 @@ export async function getUserByOpenId(openId: string) {
     return undefined;
   }
 
-  const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
+  const result = await db
+    .select()
+    .from(users)
+    .where(eq(users.openId, openId))
+    .limit(1);
 
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// ---------------------------------------------------------------------------
+// Opportunities & Sync Logs
+// ---------------------------------------------------------------------------
+
+export async function countOpportunities(): Promise<number> {
+  const db = await getDb();
+  if (!db) return 0;
+  const rows = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(opportunities);
+  return Number(rows[0]?.count ?? 0);
+}
+
+export async function upsertOpportunitiesBatch(
+  items: InsertOpportunity[]
+): Promise<{ inserted: number; deduped: number }> {
+  const db = await getDb();
+  if (!db || items.length === 0) {
+    return { inserted: 0, deduped: 0 };
+  }
+
+  // Deduplicate within the incoming batch by externalKey
+  const uniqueMap = new Map<string, InsertOpportunity>();
+  for (const item of items) {
+    if (!uniqueMap.has(item.externalKey)) {
+      uniqueMap.set(item.externalKey, item);
+    }
+  }
+  const uniqueItems = Array.from(uniqueMap.values());
+  const keys = uniqueItems.map(i => i.externalKey);
+
+  const existingRows = await db
+    .select({ externalKey: opportunities.externalKey })
+    .from(opportunities)
+    .where(inArray(opportunities.externalKey, keys));
+  const existingSet = new Set(existingRows.map(r => r.externalKey));
+
+  let inserted = 0;
+  let deduped = items.length - uniqueItems.length;
+
+  for (const item of uniqueItems) {
+    if (existingSet.has(item.externalKey)) {
+      deduped += 1;
+      const isCurated = item.externalKey.startsWith("curated:");
+      await db
+        .update(opportunities)
+        .set({
+          title: item.title,
+          company: item.company,
+          companyLogo: item.companyLogo ?? null,
+          companyDomain: item.companyDomain ?? null,
+          roleType: item.roleType,
+          category: item.category,
+          workMode: item.workMode,
+          experienceLevel: item.experienceLevel,
+          location: item.location,
+          compensationText: item.compensationText ?? null,
+          stipendMonthlyMin: item.stipendMonthlyMin ?? null,
+          stipendMonthlyMax: item.stipendMonthlyMax ?? null,
+          skillsJson: item.skillsJson,
+          summary: item.summary,
+          description: item.description,
+          applyUrl: item.applyUrl,
+          ...(isCurated ? {} : { deadlineAt: item.deadlineAt ?? null }),
+          isFeatured: item.isFeatured ?? false,
+          updatedAt: new Date(),
+        })
+        .where(eq(opportunities.externalKey, item.externalKey));
+    } else {
+      inserted += 1;
+      await db
+        .insert(opportunities)
+        .values(item)
+        .onDuplicateKeyUpdate({
+          set: {
+            updatedAt: new Date(),
+          },
+        });
+    }
+  }
+
+  return { inserted, deduped };
+}
+
+export async function listAllOpportunities(): Promise<Opportunity[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select()
+    .from(opportunities)
+    .orderBy(desc(opportunities.isFeatured), desc(opportunities.postedAt));
+}
+
+export async function getOpportunityById(
+  id: number
+): Promise<Opportunity | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const rows = await db
+    .select()
+    .from(opportunities)
+    .where(eq(opportunities.id, id))
+    .limit(1);
+  return rows[0];
+}
+
+export async function insertSyncLog(log: InsertSyncLog): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await db.insert(syncLogs).values(log);
+}
+
+export async function getRecentSyncLogs(limit = 12): Promise<SyncLog[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select()
+    .from(syncLogs)
+    .orderBy(desc(syncLogs.syncedAt))
+    .limit(limit);
+}
+
+// ---------------------------------------------------------------------------
+// Candidate Profile
+// ---------------------------------------------------------------------------
+
+export async function getCandidateProfile(
+  userId: number
+): Promise<CandidateProfile | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  const rows = await db
+    .select()
+    .from(candidateProfiles)
+    .where(eq(candidateProfiles.userId, userId))
+    .limit(1);
+  return rows[0];
+}
+
+export async function upsertCandidateProfile(
+  userId: number,
+  data: {
+    headline?: string | null;
+    university?: string | null;
+    graduationYear?: number | null;
+    skills: string[];
+    targetRoles: string[];
+    preferredRoleTypes: string[];
+    preferredWorkModes: string[];
+    preferredLocation?: string | null;
+  }
+): Promise<CandidateProfile> {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+
+  const payload = {
+    userId,
+    headline: data.headline?.trim() || null,
+    university: data.university?.trim() || null,
+    graduationYear: data.graduationYear ?? null,
+    skillsJson: JSON.stringify(data.skills),
+    targetRolesJson: JSON.stringify(data.targetRoles),
+    preferredRoleTypesJson: JSON.stringify(data.preferredRoleTypes),
+    preferredWorkModesJson: JSON.stringify(data.preferredWorkModes),
+    preferredLocation: data.preferredLocation?.trim() || null,
+    updatedAt: new Date(),
+  };
+
+  await db
+    .insert(candidateProfiles)
+    .values(payload)
+    .onDuplicateKeyUpdate({
+      set: {
+        headline: payload.headline,
+        university: payload.university,
+        graduationYear: payload.graduationYear,
+        skillsJson: payload.skillsJson,
+        targetRolesJson: payload.targetRolesJson,
+        preferredRoleTypesJson: payload.preferredRoleTypesJson,
+        preferredWorkModesJson: payload.preferredWorkModesJson,
+        preferredLocation: payload.preferredLocation,
+        updatedAt: payload.updatedAt,
+      },
+    });
+
+  const saved = await getCandidateProfile(userId);
+  if (!saved) throw new Error("Failed to load saved candidate profile");
+  return saved;
+}
+
+// ---------------------------------------------------------------------------
+// Personal Application Tracker
+// ---------------------------------------------------------------------------
+
+export async function listUserApplications(
+  userId: number
+): Promise<Array<{ application: Application; opportunity: Opportunity }>> {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db
+    .select({
+      application: applications,
+      opportunity: opportunities,
+    })
+    .from(applications)
+    .innerJoin(opportunities, eq(applications.opportunityId, opportunities.id))
+    .where(eq(applications.userId, userId))
+    .orderBy(desc(applications.updatedAt));
+  return rows;
+}
+
+export async function getUserApplicationsRaw(
+  userId: number
+): Promise<Application[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select()
+    .from(applications)
+    .where(eq(applications.userId, userId))
+    .orderBy(desc(applications.updatedAt));
+}
+
+export async function upsertUserApplication(
+  userId: number,
+  data: {
+    opportunityId: number;
+    stage?: Application["stage"];
+    notes?: string | null;
+    nextStep?: string | null;
+    customDeadlineAt?: Date | null;
+  }
+): Promise<Application> {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+
+  const existing = await db
+    .select()
+    .from(applications)
+    .where(
+      and(
+        eq(applications.userId, userId),
+        eq(applications.opportunityId, data.opportunityId)
+      )
+    )
+    .limit(1);
+
+  const stage = data.stage ?? existing[0]?.stage ?? "saved";
+  const isAppliedStage =
+    stage === "applied" ||
+    stage === "oa" ||
+    stage === "interviewing" ||
+    stage === "offer";
+  const appliedAt =
+    isAppliedStage && !existing[0]?.appliedAt
+      ? new Date()
+      : existing[0]?.appliedAt ?? null;
+
+  if (existing[0]) {
+    await db
+      .update(applications)
+      .set({
+        stage,
+        notes: data.notes !== undefined ? data.notes : existing[0].notes,
+        nextStep:
+          data.nextStep !== undefined ? data.nextStep : existing[0].nextStep,
+        customDeadlineAt:
+          data.customDeadlineAt !== undefined
+            ? data.customDeadlineAt
+            : existing[0].customDeadlineAt,
+        appliedAt,
+        updatedAt: new Date(),
+      })
+      .where(eq(applications.id, existing[0].id));
+
+    const updated = await db
+      .select()
+      .from(applications)
+      .where(eq(applications.id, existing[0].id))
+      .limit(1);
+    return updated[0]!;
+  }
+
+  await db.insert(applications).values({
+    userId,
+    opportunityId: data.opportunityId,
+    stage,
+    notes: data.notes ?? null,
+    nextStep: data.nextStep ?? null,
+    appliedAt,
+    customDeadlineAt: data.customDeadlineAt ?? null,
+  });
+
+  const created = await db
+    .select()
+    .from(applications)
+    .where(
+      and(
+        eq(applications.userId, userId),
+        eq(applications.opportunityId, data.opportunityId)
+      )
+    )
+    .limit(1);
+  return created[0]!;
+}
+
+export async function updateUserApplicationById(
+  userId: number,
+  applicationId: number,
+  patch: {
+    stage?: Application["stage"];
+    notes?: string | null;
+    nextStep?: string | null;
+    customDeadlineAt?: Date | null;
+  }
+): Promise<Application | undefined> {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+
+  const existing = await db
+    .select()
+    .from(applications)
+    .where(
+      and(eq(applications.id, applicationId), eq(applications.userId, userId))
+    )
+    .limit(1);
+
+  if (!existing[0]) return undefined;
+
+  const nextStage = patch.stage ?? existing[0].stage;
+  const isAppliedStage =
+    nextStage === "applied" ||
+    nextStage === "oa" ||
+    nextStage === "interviewing" ||
+    nextStage === "offer";
+  const appliedAt =
+    isAppliedStage && !existing[0].appliedAt
+      ? new Date()
+      : existing[0].appliedAt;
+
+  await db
+    .update(applications)
+    .set({
+      stage: nextStage,
+      notes: patch.notes !== undefined ? patch.notes : existing[0].notes,
+      nextStep:
+        patch.nextStep !== undefined ? patch.nextStep : existing[0].nextStep,
+      customDeadlineAt:
+        patch.customDeadlineAt !== undefined
+          ? patch.customDeadlineAt
+          : existing[0].customDeadlineAt,
+      appliedAt,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(eq(applications.id, applicationId), eq(applications.userId, userId))
+    );
+
+  const updated = await db
+    .select()
+    .from(applications)
+    .where(eq(applications.id, applicationId))
+    .limit(1);
+  return updated[0];
+}
+
+export async function deleteUserApplication(
+  userId: number,
+  applicationId: number
+): Promise<boolean> {
+  const db = await getDb();
+  if (!db) return false;
+  await db
+    .delete(applications)
+    .where(
+      and(eq(applications.id, applicationId), eq(applications.userId, userId))
+    );
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Custom Job Alerts & Watchlist Rules
+// ---------------------------------------------------------------------------
+
+export async function listUserAlerts(userId: number): Promise<JobAlert[]> {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select()
+    .from(jobAlerts)
+    .where(eq(jobAlerts.userId, userId))
+    .orderBy(desc(jobAlerts.createdAt));
+}
+
+export async function createUserAlert(
+  userId: number,
+  data: Omit<InsertJobAlert, "id" | "userId" | "createdAt" | "updatedAt">
+): Promise<JobAlert> {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+
+  const [result] = await db.insert(jobAlerts).values({
+    ...data,
+    userId,
+  });
+
+  const insertId = (result as { insertId?: number }).insertId;
+  if (insertId) {
+    const rows = await db
+      .select()
+      .from(jobAlerts)
+      .where(eq(jobAlerts.id, insertId))
+      .limit(1);
+    if (rows[0]) return rows[0];
+  }
+
+  const latest = await db
+    .select()
+    .from(jobAlerts)
+    .where(eq(jobAlerts.userId, userId))
+    .orderBy(desc(jobAlerts.id))
+    .limit(1);
+  return latest[0]!;
+}
+
+export async function updateUserAlert(
+  userId: number,
+  alertId: number,
+  patch: Partial<Omit<InsertJobAlert, "id" | "userId" | "createdAt">>
+): Promise<JobAlert | undefined> {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+
+  await db
+    .update(jobAlerts)
+    .set({ ...patch, updatedAt: new Date() })
+    .where(and(eq(jobAlerts.id, alertId), eq(jobAlerts.userId, userId)));
+
+  const rows = await db
+    .select()
+    .from(jobAlerts)
+    .where(and(eq(jobAlerts.id, alertId), eq(jobAlerts.userId, userId)))
+    .limit(1);
+  return rows[0];
+}
+
+export async function deleteUserAlert(
+  userId: number,
+  alertId: number
+): Promise<boolean> {
+  const db = await getDb();
+  if (!db) return false;
+  await db
+    .delete(jobAlerts)
+    .where(and(eq(jobAlerts.id, alertId), eq(jobAlerts.userId, userId)));
+  return true;
+}
