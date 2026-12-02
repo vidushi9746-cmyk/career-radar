@@ -1,4 +1,7 @@
 import "dotenv/config";
+import express from "express";
 import { createApp } from "./server/app";
 
-export default createApp();
+const app: express.Express = createApp();
+
+export default app;
