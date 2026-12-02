@@ -1,7 +1,7 @@
 # CareerRadar — Implementation ToDo
 
 ## 1. Brand Assets, PWA & Route Configuration
-- [x] Generate and configure RolePulse brand icon (`app.config.ts` `logoUrl`, favicon, and mobile PWA icons).
+- [x] Generate and configure CareerRadar brand icon (`app.config.ts` `logoUrl`, favicon, and mobile PWA icons).
 - [x] Add Web App Manifest (`client/public/manifest.webmanifest`) and mobile meta tags (`theme-color`, Apple touch icon, viewport) for Add-to-Home-Screen support.
 - [x] Maintain `client/public/manus-routes.json` synchronized with all client routes (`/`, `/alerts`, `/tracker`, `/analytics`, `/profile`, `/opportunities/:id`).
 - [x] Configure Typography (`Space Grotesk`, `Plus Jakarta Sans`, `JetBrains Mono`) and Swiss Editorial Radar theme tokens (light default + switchable dark mode).
@@ -48,4 +48,6 @@
 ## 10. Vercel Deployment & README
 - [x] Prepare Vercel compatibility: export the shared Express app from root `index.ts`, serve generated frontend assets from root `public/`, keep route-aware HTML in the function, and add a `CRON_SECRET`-protected Vercel sync route without removing the existing Manus Heartbeat route.
 - [x] Configure the Vercel Hobby daily cron for 08:00 UTC and document the Vercel build, environment variables, MySQL migration, OAuth callback, cron, and verification steps in `README.md`.
-- [ ] Complete the public Vercel launch. The production build reached `READY` from commit `defdd833`, but `career-radar-nine-pi.vercel.app/` and `/api/health` return HTTP 500 `FUNCTION_INVOCATION_FAILED`; other generated aliases redirect to Vercel SSO, and no Vercel environment variables are configured. Diagnose the function failure, securely configure the MySQL and Manus OAuth settings plus `CRON_SECRET`, resolve public-access configuration without bypassing security, then verify listings, health/API routes, daily sync, and route-specific SEO/social metadata. Keep the Manus-hosted URL as production until all checks pass; the README now records the verified state and blockers.
+- [x] Fix Node 22 native ESM startup by replacing extensionless server/shared imports with explicit `.js` specifiers; `pnpm check`, `pnpm test`, `pnpm vercel-build`, and a plain-Node ESM/HTTP smoke test passed. Production deployment `dpl_4a94W3YcpvHwSP2gNRyrrcZCRLxt` is `READY` on commit `7d4fe6f`.
+- [x] Verify the public Vercel app shell, health/config/manifest, valid client routes, JS/CSS assets, `robots.txt`, and route-specific canonical/Open Graph/Twitter metadata; the social image returns HTTP 200. SSO on deployment-specific aliases remains enabled.
+- [ ] Complete the full-stack Vercel launch. The stable project hostname is publicly reachable and serves the app shell/core routes, but Vercel environment variables are empty; runtime logs warn `MANUS_OAUTH_API_URL` is missing and the daily-sync endpoint returns 503 without `CRON_SECRET`. Configure a reachable MySQL database and Manus OAuth settings, run `pnpm db:push`, set `CRON_SECRET`, optionally pin `PUBLIC_ORIGIN`, then verify live listings, login/persistence, a real opportunity detail, daily sync, sitemap, and SEO for a real listing. The deployment-specific alias still redirects to Vercel SSO (protection unchanged). Keep the Manus-hosted URL as the only verified full production app until these checks pass.
