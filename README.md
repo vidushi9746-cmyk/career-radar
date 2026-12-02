@@ -2,7 +2,7 @@
 
 **Current live production app (Manus hosting):** [https://rolepulse-k8hryze7.manus.space](https://rolepulse-k8hryze7.manus.space)
 
-**Vercel status:** Vercel support is implemented, but no Vercel production URL is verified yet. A reachable MySQL database and the Manus OAuth/API settings are still required; the Manus URL above remains the live app until those settings are configured and tested.
+**Vercel status:** The GitHub-linked production build reached Vercel `READY` on commit `defdd833`, but live HTTP checks are failing: the configured project hostname returns `FUNCTION_INVOCATION_FAILED`, generated Vercel aliases redirect to Vercel SSO, and no Vercel environment variables are configured. Keep the Manus-hosted URL above as the live production app until runtime and public-access checks pass.
 
 CareerRadar is a full-stack, mobile-installable (PWA) internship and job discovery platform built for students and early-career engineers. It continuously aggregates openings from live company ATS boards (Greenhouse & Lever) alongside multi-source job APIs (Remotive, Arbeitnow, Jobicy), computes deterministic skill-overlap match scores, runs AI-powered resume PDF parsing and role-fit gap analysis, and dispatches idempotent daily watchlist alert notifications into an in-app inbox.
 
@@ -235,11 +235,11 @@ pnpm build   # Production Vite + esbuild bundle
 
 ### Deployment status
 
-The code now has a Vercel Express entrypoint, a production asset preparation step, a Vercel-specific authenticated daily-sync endpoint, and a Hobby-compatible once-daily cron configuration; local production build and HTTP smoke checks pass. **Job listings and persistence require a reachable MySQL database, and login requires the Manus OAuth settings.** Keep the Manus URL above as the live production link until those services are configured and the Vercel deployment is verified. No unverified Vercel production URL is listed here.
+The private GitHub repository `vidushi9746-cmyk/career-radar` is connected to the Vercel Hobby project `career-radar`, with `main` as the production branch. The code deployment (`dpl_7wQLMnXGx9oY8ccmn9dxTEGTAqzd`) from commit `defdd83372108a38738f772f3d69187f9025976c` reached Vercel `READY`. Its configured project hostname, [`career-radar-nine-pi.vercel.app`](https://career-radar-nine-pi.vercel.app), returned HTTP 500 with `FUNCTION_INVOCATION_FAILED` on `/`, `/api/health`, `/api/platform/config.js`, `/manifest.webmanifest`, and `/opportunities/123`. The deployment-specific URL and two other generated Vercel aliases redirect to Vercel SSO; SSO protection remains enabled and has not been changed. The project currently has no configured environment variables. **This is not a verified public launch:** listings, login, cron execution, and live route-specific SEO/social metadata have not passed production checks. Keep the Manus-hosted URL above as the only verified live production app.
 
 ### Import and build
 
-1. In Vercel, import `vidushi9746-cmyk/career-radar` from GitHub and use the repository root as the project root.
+1. The Vercel project is already linked to the private GitHub repository `vidushi9746-cmyk/career-radar` on production branch `main`; do not create a duplicate project. If recreating it, import the repository and use the repository root as the project root.
 2. Use Node.js 22.x (also declared in `package.json`). The `vercel-build` script runs the existing production build and copies hashed Vite assets into the root `public/` directory for Vercel's CDN. The root `index.ts` exports the Express app; `vercel.json` includes the generated HTML shell in the function so the server can render route-specific SEO metadata. Do not set `dist/public` as Vercel's static output directory.
 3. Add the environment variables below in **Project Settings → Environment Variables**. Use production-scoped values for Production and separate values for Preview if you enable Preview deployments. Redeploy after changing environment variables.
 4. For the login callback, register `https://<your-production-domain>/api/oauth/callback` with the Manus OAuth configuration. Set `PUBLIC_ORIGIN` to that exact HTTPS origin after the domain is assigned.
@@ -259,7 +259,7 @@ The code now has a Vercel Express entrypoint, a production asset preparation ste
 
 ### Daily sync and verification
 
-`vercel.json` schedules `GET /api/scheduled/vercel-daily-sync` for `0 8 * * *` (08:00 UTC). That route checks `CRON_SECRET` and requires `DATABASE_URL` before syncing; the existing Manus Heartbeat endpoint remains unchanged. Vercel Hobby allows one cron run per day and its start time may drift by up to about 59 minutes. The Express function has a 300-second maximum duration. After deployment, verify `GET /api/health`, the public listing feed, the `/api/oauth/callback` setup, and the daily-sync result before sharing the Vercel URL.
+`vercel.json` schedules `GET /api/scheduled/vercel-daily-sync` for `0 8 * * *` (08:00 UTC). That route checks `CRON_SECRET` and requires `DATABASE_URL` before syncing; the existing Manus Heartbeat endpoint remains unchanged. Vercel Hobby allows one cron run per day and its start time may drift by up to about 59 minutes. The Express function has a 300-second maximum duration. The current Vercel deployment has not passed runtime checks. After fixing the function invocation failure, configuring the required services, and resolving public access, verify `GET /api/health`, the tRPC opportunity feed, the OAuth callback setup, the cron result, and route-specific SEO/social metadata before sharing a public Vercel URL.
 
 Keep all credentials in Vercel Environment Variables or a secrets manager—never in this README, source files, screenshots, or commit history. Official references: [Vercel Express deployment](https://vercel.com/docs/frameworks/backend/express), [Cron jobs](https://vercel.com/docs/schedules/cron-jobs/quickstart), and [environment variables](https://vercel.com/docs/environment-variables).
 
