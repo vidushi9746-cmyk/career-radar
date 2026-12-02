@@ -1,17 +1,17 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { COOKIE_NAME } from "@shared/const";
+import { COOKIE_NAME } from "../shared/const.js";
 import {
   APPLICATION_STAGES,
   computeMatchScore,
   matchesAlertRule,
   parseJsonStringArray,
   type CandidateMatchInput,
-} from "@shared/matching";
-import type { Application, CandidateProfile, Opportunity } from "../drizzle/schema";
-import { getSessionCookieOptions } from "./_core/cookies";
-import { systemRouter } from "./_core/systemRouter";
-import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
+} from "../shared/matching.js";
+import type { Application, CandidateProfile, Opportunity } from "../drizzle/schema.js";
+import { getSessionCookieOptions } from "./_core/cookies.js";
+import { systemRouter } from "./_core/systemRouter.js";
+import { protectedProcedure, publicProcedure, router } from "./_core/trpc.js";
 import {
   createUserAlert,
   deleteUserAlert,
@@ -31,10 +31,10 @@ import {
   updateUserApplicationById,
   upsertCandidateProfile,
   upsertUserApplication,
-} from "./db";
-import { analyzeRoleFitGap, parseResumeProfile } from "./services/aiCareer";
-import { runAlertFanout } from "./services/alertFanout";
-import { ensureCuratedSeedLoaded, runMultiSourceSync } from "./services/jobSync";
+} from "./db.js";
+import { analyzeRoleFitGap, parseResumeProfile } from "./services/aiCareer.js";
+import { runAlertFanout } from "./services/alertFanout.js";
+import { ensureCuratedSeedLoaded, runMultiSourceSync } from "./services/jobSync.js";
 
 const stageEnum = z.enum([
   "saved",

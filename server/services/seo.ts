@@ -1,7 +1,7 @@
 import type { Express, Request } from "express";
-import { parseJsonStringArray } from "../../shared/matching";
-import { getOpportunityById, listAllOpportunities } from "../db";
-import { ensureCuratedSeedLoaded } from "./jobSync";
+import { parseJsonStringArray } from "../../shared/matching.js";
+import { getOpportunityById, listAllOpportunities } from "../db.js";
+import { ensureCuratedSeedLoaded } from "./jobSync.js";
 
 export const DEFAULT_OG_IMAGE_URL =
   "https://files.manuscdn.com/user_upload_by_module/session_file/310519664105716191/McWIWuiHjEoNbrgZ.png";

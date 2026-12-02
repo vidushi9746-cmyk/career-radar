@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { createServer } from "http";
-import { createApp } from "../app";
-import { setupVite } from "./vite";
+import { createApp } from "../app.js";
+import { setupVite } from "./vite.js";
 
 async function startServer() {
   const isDevelopment = process.env.NODE_ENV === "development";

@@ -1,16 +1,16 @@
-import { POPULAR_SKILLS } from "../../shared/matching";
-import type { InsertOpportunity } from "../../drizzle/schema";
-import { buildCuratedSeedOpportunities } from "./seedData";
+import { POPULAR_SKILLS } from "../../shared/matching.js";
+import type { InsertOpportunity } from "../../drizzle/schema.js";
+import { buildCuratedSeedOpportunities } from "./seedData.js";
 import {
   insertSyncLog,
   upsertOpportunitiesBatch,
   countOpportunities,
-} from "../db";
+} from "../db.js";
 import {
   fetchGreenhouseOpportunities,
   fetchLeverOpportunities,
-} from "./atsAdapters";
-import { runAlertFanout } from "./alertFanout";
+} from "./atsAdapters.js";
+import { runAlertFanout } from "./alertFanout.js";
 
 export interface SourceSyncReport {
   source: string;

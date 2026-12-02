@@ -1,4 +1,4 @@
-import type { InsertOpportunity } from "../../drizzle/schema";
+import type { InsertOpportunity } from "../../drizzle/schema.js";
 
 interface CuratedRoleBlueprint {
   slug: string;

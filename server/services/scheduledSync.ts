@@ -2,12 +2,12 @@ import { timingSafeEqual } from "node:crypto";
 import { parse as parseCookieHeader } from "cookie";
 import type { Express, Request, Response } from "express";
 import { jwtVerify } from "jose";
-import { ENV } from "../_core/env";
+import { ENV } from "../_core/env.js";
 import {
   getScheduledSyncByTaskUid,
   recordScheduledSyncRun,
-} from "../db";
-import { runMultiSourceSync } from "./jobSync";
+} from "../db.js";
+import { runMultiSourceSync } from "./jobSync.js";
 
 interface VerifiedHeartbeatCaller {
   openId: string;

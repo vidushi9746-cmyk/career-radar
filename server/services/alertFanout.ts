@@ -1,16 +1,16 @@
-import type { InsertAlertNotification } from "../../drizzle/schema";
+import type { InsertAlertNotification } from "../../drizzle/schema.js";
 import {
   computeMatchScore,
   matchesAlertRule,
   parseJsonStringArray,
-} from "../../shared/matching";
+} from "../../shared/matching.js";
 import {
   insertAlertNotificationsIdempotent,
   listAllActiveAlerts,
   listAllOpportunities,
   listProfilesByUserIds,
   listUserAlerts,
-} from "../db";
+} from "../db.js";
 
 export interface AlertFanoutSummary {
   evaluatedRules: number;

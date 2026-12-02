@@ -1,7 +1,7 @@
 import express, { type Express } from "express";
 import fs from "node:fs";
 import path from "node:path";
-import { injectSeoIntoHtml, resolveRouteSeo } from "../services/seo";
+import { injectSeoIntoHtml, resolveRouteSeo } from "../services/seo.js";
 
 export function serveStatic(app: Express): void {
   const distPath = path.resolve(process.cwd(), "dist", "public");

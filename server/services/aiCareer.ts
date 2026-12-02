@@ -1,7 +1,7 @@
 import { extractText } from "unpdf";
-import { POPULAR_SKILLS, ROLE_CATEGORIES } from "../../shared/matching";
-import { invokeLLM } from "../_core/llm";
-import { extractSkillsFromText } from "./jobSync";
+import { POPULAR_SKILLS, ROLE_CATEGORIES } from "../../shared/matching.js";
+import { invokeLLM } from "../_core/llm.js";
+import { extractSkillsFromText } from "./jobSync.js";
 
 const PRIMARY_LLM_MODEL = "gemini-3-flash-preview";
 

@@ -1,15 +1,15 @@
 import express from "express";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
-import { registerOAuthRoutes } from "./_core/oauth";
-import { publicPlatformScript } from "./_core/publicConfig";
-import { createContext } from "./_core/context";
-import { serveStatic } from "./_core/static";
-import { appRouter } from "./routers";
+import { registerOAuthRoutes } from "./_core/oauth.js";
+import { publicPlatformScript } from "./_core/publicConfig.js";
+import { createContext } from "./_core/context.js";
+import { serveStatic } from "./_core/static.js";
+import { appRouter } from "./routers.js";
 import {
   registerScheduledRoutes,
   registerVercelCronRoute,
-} from "./services/scheduledSync";
-import { registerSeoDocumentRoutes } from "./services/seo";
+} from "./services/scheduledSync.js";
+import { registerSeoDocumentRoutes } from "./services/seo.js";
 
 export interface CreateAppOptions {
   serveStaticAssets?: boolean;

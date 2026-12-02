@@ -1,4 +1,4 @@
-import type { InsertOpportunity } from "../../drizzle/schema";
+import type { InsertOpportunity } from "../../drizzle/schema.js";
 import {
   extractSkillsFromText,
   inferCategory,
@@ -6,7 +6,7 @@ import {
   inferRoleType,
   inferWorkMode,
   stripHtmlToMarkdownText,
-} from "./jobSync";
+} from "./jobSync.js";
 
 interface GreenhouseBoardConfig {
   slug: string;
